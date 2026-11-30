@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { RefreshControl, View, Text, ScrollView, StyleSheet } from 'react-native';
-import { C, R, shadow, toneOf, STATUS_META, grad } from '../../theme';
+import { C, R, shadow, toneOf, grad } from '../../theme';
 import {
   CATEGORIES, SERVICES, REPAIR_SERVICES, LIFETIME_SERVICES, ALL_SERVICES, SERVICE_TYPES, CAT_SHORT,
-  formatVND, getService, catLabel, catIcon, tierOf, HOTLINE,
+  formatVND, getService, catLabel, tierOf, HOTLINE,
 } from '../../constants/data';
 import { useApp, warrantyInfo, fmtDate, isActiveOrder, orderTotal, formatOrderTotal, customerStatusMeta, isPaid, countValidVouchers } from '../../context';
 import {
-  Tap, Btn, IconBtn, IconBox, Card, PageHead, Pills, Chip, Segmented, ServiceGrid, EmptyState, Field, Badge,
-  StatusChip, Progress, Media, ListRow, Sheet, ui, HScroll, AppIcon, WarrantyBookingSheet, ActivityTimeFilterSheet,
+  Tap, Btn, IconBtn, Card, PageHead, Pills, Chip, Segmented, ServiceGrid, EmptyState, Field, Badge,
+  StatusChip, Progress, Media, ListRow, ui, HScroll, AppIcon, WarrantyBookingSheet, ActivityTimeFilterSheet,
 } from '../../components';
 import {
   vnDateKey,
@@ -123,7 +123,7 @@ function WarrantyView() {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.resolve(a.syncFromBackend?.(null, true));
+      await Promise.resolve(a.syncFromBackend?.(null, true, { includeProfile: true }));
     } catch (_e) {
       // giữ dữ liệu hiện có
     } finally {
@@ -611,7 +611,6 @@ const sx = StyleSheet.create({
   groupTitle: { fontSize: 15, fontWeight: '800', color: C.ink, marginTop: 20 },
   oHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 9 },
   oCode: { fontWeight: '800', fontSize: 13 },
-  oStatus: { fontWeight: '800', fontSize: 12 },
   oName: { fontSize: 15, fontWeight: '800', color: C.ink, lineHeight: 20 },
   oFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line },
   filterSummary: {
@@ -630,7 +629,6 @@ const sx = StyleSheet.create({
   filterSummaryText: { fontSize: 12.5, fontWeight: '700', color: C.primary, flex: 1 },
   filterClearText: { fontSize: 12.5, fontWeight: '800', color: C.primary },
   profile: { backgroundColor: C.navy, ...grad.navyHero, padding: 16, paddingTop: 20, paddingBottom: 48, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' },
-  blob: { position: 'absolute', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.06)' },
   avatar: { width: 64, height: 64, borderRadius: 22, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 28, fontWeight: '900', color: C.primary },
   pName: { color: '#fff', fontSize: 20, fontWeight: '800' },

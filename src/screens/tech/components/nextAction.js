@@ -35,7 +35,7 @@ const destLocOf = (o) => {
 export async function checkInWithGps(o, a, u) {
   let loc = null;
   try {
-    loc = await Promise.resolve(getCheckInLocation({ timeoutMs: 4000 }));
+    loc = await Promise.resolve(getCheckInLocation({ timeoutMs: 9000 }));
   } catch (_e) {
     loc = null;
   }
@@ -48,7 +48,7 @@ export async function checkInWithGps(o, a, u) {
     }
     u.alert(
       'Không thể lấy vị trí định vị',
-      'Bật định vị rồi thử lại khi đã đến gần nhà khách.',
+      'Bật định vị chính xác cao (hoặc bước ra gần cửa sổ/cửa chính) rồi thử lại khi đã đến gần nhà khách.',
       '📍',
     );
     return false;

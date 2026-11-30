@@ -264,7 +264,7 @@ export function applyServerWarrantyEligibility(baseInfo, serverElig, formatDateF
     const noWarranty = !isNotStarted && (totalDays === 0 || reason === 'WARRANTY_NOT_APPLICABLE' || reason === 'NO_WARRANTY');
     const notStartedFallback = normalizedRawStart && startsAt && typeof formatDateFn === 'function'
       ? `Bảo hành sẽ chính thức bắt đầu từ ngày ${formatDateFn(startsAt)}${until ? ` (đến ${formatDateFn(until)})` : ''}.`
-      : 'Bảo hành sẽ chính thức bắt đầu từ ngày mai.';
+      : 'Thời hạn bảo hành chưa bắt đầu.';
     return {
       ...baseInfo,
       ok: false,
@@ -339,9 +339,11 @@ export function applyServerWarrantyEligibility(baseInfo, serverElig, formatDateF
         };
       }
     }
-    const availableDates = Array.isArray(serverElig.available_dates) && serverElig.available_dates.length
+    const serverDatesProvided = Array.isArray(serverElig.available_dates);
+    const availableDates = serverDatesProvided
       ? serverElig.available_dates
-      : baseInfo?.availableDates;
+      : (baseInfo?.availableDates || []);
+    const noWorkingDaysLeft = serverDatesProvided && availableDates.length === 0;
     const rawServerSlotsToday = Array.isArray(serverElig.available_slots_today)
       ? serverElig.available_slots_today
       : null;
@@ -356,12 +358,13 @@ export function applyServerWarrantyEligibility(baseInfo, serverElig, formatDateF
       ...baseInfo,
       ok: true,
       noWarranty: false,
+      noWorkingDaysLeft,
       totalDays,
       daysLeft,
       isFinalDay,
       isCutoff: false,
       availableDates,
-      availableSlots: serverSlotsToday?.length ? serverSlotsToday : baseInfo?.availableSlots,
+      availableSlots: noWorkingDaysLeft ? [] : (serverSlotsToday?.length ? serverSlotsToday : baseInfo?.availableSlots),
       serverAvailableSlotsToday: serverSlotsToday,
       startsAt,
       startYmd,

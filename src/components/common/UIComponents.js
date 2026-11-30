@@ -247,8 +247,6 @@ export function SectionTitle({ title, action, onAction, style }) {
   );
 }
 
-export function Divider({ style }) { return <View style={[{ height: 1, backgroundColor: C.line }, style]} />; }
-
 // ------------------------------------------------------------------ Bits
 export function Chip({ label, icon, on, onPress, style }) {
   return (

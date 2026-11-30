@@ -290,7 +290,7 @@ export function TechAttendanceScreen() {
   const monthDays = Array.isArray(monthAttendance?.days) ? monthAttendance.days : [];
   const summary = monthAttendance?.summary || null;
 
-  const refreshBtn = Platform.OS === 'web' ? (
+  const refreshBtn = (
     <IconBtn
       icon="refresh-cw"
       size={36}
@@ -298,7 +298,7 @@ export function TechAttendanceScreen() {
       label="Làm mới chấm công"
       style={{ backgroundColor: C.surface }}
     />
-  ) : null;
+  );
   const initialTodayLoading = todayLoading && !shiftOptions;
 
   return (

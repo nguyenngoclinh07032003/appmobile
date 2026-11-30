@@ -214,7 +214,7 @@ test('warrantyPolicy & warrantyInfo: applyServerWarrantyEligibility và không �
     is_final_day: false,
     available_dates: ['2026-11-26', '2026-11-27'],
     available_slots_today: ['14h00 - 16h00'],
-  }, () => '30/11/2026');
+  }, () => '30/11/2026', new Date('2026-11-26T09:00:00+07:00'));
   assert.equal(srvOk.ok, true);
   assert.equal(srvOk.totalDays, 7);
   assert.equal(srvOk.daysLeft, 5);

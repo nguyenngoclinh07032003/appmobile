@@ -20,7 +20,7 @@ import {
 import { pickImage, validateVietnamesePhone, validateStreetAddress, validateContactName, sanitizeVnPhoneInput } from '../../utils';
 import { getCheckInLocation, geocodeAddress } from '../../utils/geo';
 import {
-  nextDays, minSelectableMinute, defaultSelectableMinute, MAX_DAY_MINUTE, LEAD_MINUTES, SLOT_STEP_MINUTES, DEFAULT_SLOT_MINUTE,
+  nextDays, minSelectableMinute, defaultSelectableMinute, MAX_DAY_MINUTE, LEAD_MINUTES, SLOT_STEP_MINUTES,
 } from '../../utils/dateTime';
 import { OTP_TTL_MINUTES, BASE_WARRANTY_DAYS } from '../../constants';
 import {
@@ -620,11 +620,11 @@ export function CheckoutScreen({ params }) {
     const wanted = String(pendingVoucher).trim().toUpperCase();
     const v = allVouchers.find((x) => String(x.code || '').trim().toUpperCase() === wanted);
     const catalogLoaded = (s.publicVouchers || []).length > 0 || (s.myVouchers || []).length > 0;
-    if (!v && s.auth && !catalogLoaded) return;
+    if (!v && s.auth && !catalogLoaded) return undefined;
     if (!v && !(s.myVouchers || []).length && (s.publicVouchers || []).length > 0) {
-      // Thử thêm 1 nhịp chờ ví voucher cá nhân; nếu không có trong danh mục vẫn dọn pendingVoucher khi không khớp.
-      setPendingVoucher(null);
-      return;
+      // Chờ thêm tối đa 2.5s để ví voucher cá nhân tải xong trước khi xoá pendingVoucher.
+      const t = setTimeout(() => setPendingVoucher(null), 2500);
+      return () => clearTimeout(t);
     }
     setPendingVoucher(null);
     if (!v) return;

@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Image, Platform, ActivityIndicator, TouchableOpacity, Share } from 'react-native';
 import { SvgUri } from 'react-native-svg';
 import hrmssApi from '../../services/api';
+import { isSocketConnected, subscribeSocketEvent } from '../../services/socketService';
 import { formatVND } from '../../constants/data';
 import { C } from '../../theme';
 import { toVietnamese } from '../../utils/viText';
 
-const POLL_MS = 5000;
+const POLL_FALLBACK_MS = 5000;
+const POLL_CONNECTED_MS = 12000;
 const DONE_STATUSES = ['PAID', 'NOTHING_TO_PAY'];
 
 // Ảnh QR thật từ backend: tự phát hiện .svg vs .png/.jpg và fallback sang <Image> nếu SvgUri lỗi.
@@ -66,7 +68,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
   onPaidRef.current = onPaid;
 
   const stopPolling = useCallback(() => {
-    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+    if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
   }, []);
 
   // Tạo (hoặc lấy lại) mã QR. Có cờ chống tạo trùng khi vòng hỏi hoá đơn gọi lại liên tục.
@@ -145,7 +147,8 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     }
   }, [requestId, loadQr, stopPolling]);
 
-  // Một vòng cho mỗi đơn: tạo mã QR 1 lần, rồi hỏi hoá đơn mỗi 5 giây tới khi PAID / NOTHING_TO_PAY.
+  // Một vòng cho mỗi đơn: tạo mã QR 1 lần, nghe sự kiện socket để xác nhận tức thì,
+  // và poll dự phòng (12s khi socket kết nối, 5s khi mất kết nối) tới khi PAID / NOTHING_TO_PAY.
   useEffect(() => {
     if (!requestId || paused) return undefined;
     stopRef.current = false;
@@ -155,10 +158,34 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     alreadyPaidRef.current = false;
     lastPartialRemainingRef.current = null;
     setQr(null); setBill(null); setError(null); setBillError(null); setAlreadyPaid(false); setCreating(false);
+
+    const scheduleNext = () => {
+      stopPolling();
+      if (stopRef.current || paidRef.current) return;
+      const delay = isSocketConnected() ? POLL_CONNECTED_MS : POLL_FALLBACK_MS;
+      timerRef.current = setTimeout(async () => {
+        await tick();
+        scheduleNext();
+      }, delay);
+    };
+
+    const onSocketEvent = (ev) => {
+      if (stopRef.current || paidRef.current) return;
+      if (ev?.request_id != null && String(ev.request_id) === String(requestId)) {
+        tick();
+      }
+    };
+    const offStatus = subscribeSocketEvent('request:status', onSocketEvent);
+    const offUpdated = subscribeSocketEvent('request:updated', onSocketEvent);
+
     loadQr();
-    tick();
-    timerRef.current = setInterval(tick, POLL_MS);
-    return () => { stopRef.current = true; stopPolling(); };
+    tick().then(scheduleNext);
+    return () => {
+      stopRef.current = true;
+      stopPolling();
+      offStatus();
+      offUpdated();
+    };
   }, [requestId, paused, loadQr, tick, stopPolling]);
 
   const copyText = async (field, val) => {
@@ -190,8 +217,11 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     lastPartialRemainingRef.current = null;
     loadQr();
     if (!timerRef.current && !paidRef.current) {
-      tick();
-      timerRef.current = setInterval(tick, POLL_MS);
+      tick().then(() => {
+        if (!stopRef.current && !paidRef.current && !timerRef.current) {
+          timerRef.current = setTimeout(tick, isSocketConnected() ? POLL_CONNECTED_MS : POLL_FALLBACK_MS);
+        }
+      });
     }
   };
 

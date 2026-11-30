@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, RefreshControl, StyleSheet, TextInput, Platform, Image, Linking } from 'react-native';
-import { C, R, shadow, toneOf, STATUS_META, grad } from '../../theme';
+import { C, R, shadow, toneOf, grad } from '../../theme';
 import {
   ALL_SERVICES, SERVICES, REPAIR_SERVICES, CATEGORIES, POPULAR_SEARCHES, FAQ, ORDER_STEPS, HOTLINE, STATUS_DESC, stepIndexOf,
-  getService, serviceKind, formatVND, normalize, catLabel, catIcon, tierOf, TIERS, TIME_SLOTS, MATERIALS, SAFETY_CHECKLIST_ITEMS,
+  getService, formatVND, normalize, catLabel, catIcon, tierOf, TIERS, MATERIALS,
 } from '../../constants/data';
 import {
   useApp, fmtDate, fmtDateTime, timeAgo, warrantyInfo, isActiveOrder, orderTotal, formatOrderTotal, isPaid, amountRemaining,
   customerStatusMeta, isOfferExpired, bookedValue, billExtraAmount, latestNotifPerOrder,
-  lateDiscountAmount, tierPartDiscountAmount, normalizeTechRep, getCancellationWindowStatus, isQRPayment,
+  lateDiscountAmount, tierPartDiscountAmount, getCancellationWindowStatus, isQRPayment,
   getValidVouchers, getPendingExternalEstimates,
   resolveCategoryNamesByIds, getNonWorkingDayInfo, findFirstWorkingDayIndex,
   MATERIAL_WARRANTY_STATUS_META, extractMaterialWarrantiesFromQuotations,
@@ -16,26 +16,27 @@ import {
 import { useScreenActive } from '../../navigation/ScreenActiveContext';
 import {
   Tap, Btn, IconBtn, IconBox, Card, TopBar, SectionTitle, Chip, Badge, Stars, Field, Sheet, Radio,
-  EmptyState, ServiceGrid, ServiceRow, Progress, Media, ListRow, HScroll, ui, AppIcon,
-  TimeRangeSlider, minutesToSlotStr, minutesToTimeStr, resolveSemanticTone,
+  EmptyState, ServiceRow, Progress, Media, ListRow, HScroll, ui, AppIcon,
+  TimeRangeSlider, minutesToSlotStr, resolveSemanticTone,
 } from '../../components';
 import {
   pickImage, validateVietnamesePhone, validateContactName, computeQuoteRangeTotals, formatRangeVND,
-  parseSymptomPhotoTitle, sanitizeVnPhoneInput, matchReceiptsToQuoteLines, isReceiptEvidence,
+  parseSymptomPhotoTitle, sanitizeVnPhoneInput, matchReceiptsToQuoteLines,
   extractOrderReceiptPhotos, normalizeExternalPartName, vnDateKey,
 } from '../../utils';
-import { flattenProcedureSteps, getProcedureStepDisplayPhotos } from '../../utils/procedureHelpers';
+import { flattenProcedureSteps } from '../../utils/procedureHelpers';
+import { subscribeSocketEvent, isSocketConnected } from '../../services/socketService';
 import {
   nextDays, minSelectableMinute, isDayOutOfSlots, clampToDay, parseSlotToMinutes, dayIndexOfKey, dobError,
   MAX_DAY_MINUTE, LEAD_MINUTES, SLOT_STEP_MINUTES, DEFAULT_SLOT_MINUTE,
 } from '../../utils/dateTime';
 import {
-  APP_VERSION, PASSWORD_MIN_LENGTH, OTP_TTL_MINUTES, BASE_WARRANTY_DAYS, FREE_CANCEL_MIN_BEFORE,
+  PASSWORD_MIN_LENGTH, OTP_TTL_MINUTES, BASE_WARRANTY_DAYS, FREE_CANCEL_MIN_BEFORE,
 } from '../../constants';
 import {
   callAction, errorText, isOk, useBusy, NotFoundView,
 } from '../shared/actionHelpers';
-import { TrackingCard, VietQRPay, WarrantyBookingSheet, SymptomBreakdownView } from '../../components/order';
+import { TrackingCard, VietQRPay, WarrantyBookingSheet, SymptomBreakdownView, ProcedureServices } from '../../components/order';
 import { WarrantyCertificate } from './WarrantyCertificate';
 
 const newAttId = () => `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -344,6 +345,7 @@ export function OrderScreen({ params }) {
   const [showWarrantyBooking, setShowWarrantyBooking] = useState(false);
   const [showOrderSteps, setShowOrderSteps] = useState(false);
   const [showBookingInfo, setShowBookingInfo] = useState(false);
+  const [showRepairNotes, setShowRepairNotes] = useState(false);
   const [previewOrderPhoto, setPreviewOrderPhoto] = useState(null);
   const [reopenCertAfterPreview, setReopenCertAfterPreview] = useState(false);
   const openPhotoFromCertificate = (photo) => {
@@ -367,6 +369,7 @@ export function OrderScreen({ params }) {
   const orderReqId = o?.dbRequestId || null;
   const orderCode = o?.code || null;
   const orderStatus = o?.status || null;
+  const orderBackendStatus = o?.backendStatus || null;
   const serverEligFetchedAt = o?.serverWarrantyEligibility?.fetchedAt || 0;
   const orderNeedsSync = Boolean(
     o && (isActiveOrder(o) || (o.status === 'cancelled' && (o.inspectionFee || 0) > 0 && !isPaid(o))),
@@ -381,14 +384,33 @@ export function OrderScreen({ params }) {
     };
   }, [orderReqId]);
 
-  // Bảo đảm đơn cũ / mới mở chi tiết đều tải đủ chẩn đoán & ảnh triệu chứng ban đầu.
+  // Reset trạng thái đóng/mở khối phụ khi chuyển sang đơn khác.
   useEffect(() => {
     eligFetchRef.current = null;
     setShowOrderSteps(false);
     setShowBookingInfo(false);
-    if (!orderCode) return;
-    aRef.current?.ensureOrderHydrated?.(orderCode);
+    setShowRepairNotes(false);
   }, [orderCode]);
+
+  // Tải đủ quy trình, chẩn đoán, hoá đơn & ảnh đúng 1 lần khi mở màn hoặc khi trạng thái server đổi.
+  useEffect(() => {
+    if (!orderCode || !orderReqId) return;
+    aRef.current?.ensureOrderHydrated?.(orderCode, { force: true });
+  }, [orderCode, orderReqId, orderBackendStatus]);
+
+  // Realtime: thợ tick xong một bước -> tải lại quy trình của đúng đơn đang mở (không đồng bộ toàn bộ).
+  useEffect(() => {
+    if (!orderReqId) return undefined;
+    return subscribeSocketEvent('request:updated', (ev) => {
+      if (
+        ev &&
+        String(ev.request_id) === String(orderReqId) &&
+        ev.type === 'PROCEDURE_STEP_UPDATED'
+      ) {
+        aRef.current?.loadCustomerOrderProcedure?.(orderReqId);
+      }
+    });
+  }, [orderReqId]);
 
   // Kiểm tra quyền lợi, hạn cuối và khung giờ bảo hành thật từ server khi xem chi tiết đơn đã hoàn thành
   // (tự làm mới khi chưa có cache, quá 2 phút, hoặc đã sang ngày mới theo GMT+7).
@@ -409,15 +431,16 @@ export function OrderScreen({ params }) {
     aRef.current?.checkWarrantyEligibility?.(o.code)?.catch?.(() => {});
   }, [o?.code, o?.status, o?.kind, o?.dbRequestId, o?.serverWarrantyEligibility, serverEligFetchedAt]);
 
-  // Đồng bộ ngay khi mở màn & mỗi 5s trong lúc đơn đang hoạt động (trường hợp mở 2 cửa sổ song song hoặc socket trễ).
+  // Dự phòng khi socket mất kết nối: chỉ tải lại đúng đơn đang mở mỗi 30s (khi socket kết nối đã có realtime).
   useEffect(() => {
-    if (!orderCode || !orderNeedsSync || !screenActive) return undefined;
-    aRef.current?.syncFromBackend?.(null, true);
+    if (!orderReqId || !orderNeedsSync || !screenActive) return undefined;
     const timer = setInterval(() => {
-      aRef.current?.syncFromBackend?.(null, true);
-    }, 5000);
+      if (!isSocketConnected()) {
+        aRef.current?.refreshOrderById?.(orderReqId);
+      }
+    }, 30000);
     return () => clearInterval(timer);
-  }, [orderCode, orderStatus, orderNeedsSync, screenActive]);
+  }, [orderReqId, orderStatus, orderNeedsSync, screenActive]);
 
   const editDays = useMemo(() => nextDays(14), []);
   const holidayOpts = useMemo(
@@ -1835,17 +1858,6 @@ export function OrderScreen({ params }) {
             </Card>
           );
         })()}
-        {!o.quote && (o.materials || []).length && ['diagnosing', 'quoted', 'repairing', 'done'].includes(o.status) ? (
-          <Card style={{ marginTop: 12 }}>
-            <Text style={mx.tlTitle}>Vật tư & linh kiện thay thế</Text>
-            {o.materials.map((m) => (
-              <View key={m.id} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8, gap: 8 }}>
-                <Text style={{ flex: 1, color: C.ink2 }} numberOfLines={2}>{m.name} · {m.qty} {m.unit}</Text>
-                {m.price != null ? <Text style={{ fontWeight: '700', color: C.ink }}>{formatVND(m.price * m.qty)}</Text> : null}
-              </View>
-            ))}
-          </Card>
-        ) : null}
         {o.procedure && (o.procedure.services || []).length > 0 ? (() => {
           const procSteps = flattenProcedureSteps(o.procedure);
           if (!procSteps.length) return null;
@@ -1857,79 +1869,47 @@ export function OrderScreen({ params }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
                   <AppIcon name="clipboard-check" size={17} color={allProcDone ? C.green : C.primary} strokeWidth={2.2} />
-                  <Text style={[mx.tlTitle, { marginBottom: 0 }]}>Quy trình kỹ thuật</Text>
+                  <Text style={[mx.tlTitle, { marginBottom: 0 }]}>Dịch vụ & các bước thực hiện</Text>
                 </View>
                 <Badge text={`${doneSteps}/${totalSteps} bước`} fg={allProcDone ? C.greenInk : C.primary} bg={allProcDone ? C.greenSoft : C.primarySoft} />
               </View>
-              {procSteps.map((st, idx) => {
-                const isDoneStep = st.status && st.status !== 'PENDING';
-                const stepPhotos = getProcedureStepDisplayPhotos(st, evidence);
-                const checkedList = Array.isArray(st.checked_items) && st.checked_items.length
-                  ? st.checked_items
-                  : (isDoneStep && Array.isArray(st.items) ? st.items : []);
-                return (
-                  <View
-                    key={st.step_id || `cust_proc_${idx}`}
-                    style={{
-                      paddingTop: idx > 0 ? 10 : 4,
-                      marginTop: idx > 0 ? 8 : 0,
-                      borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
-                      borderTopColor: C.line,
-                    }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <AppIcon
-                        name={isDoneStep ? 'check-circle-2' : 'clock'}
-                        size={16}
-                        color={isDoneStep ? C.green : C.muted}
-                        strokeWidth={2.2}
-                      />
-                      <Text style={{ flex: 1, fontWeight: '700', fontSize: 13.5, color: C.ink }}>
-                        Bước {st.step_no}: {st.title}
-                      </Text>
-                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: isDoneStep ? C.greenInk : C.muted }}>
-                        {st.status === 'SKIPPED' ? 'Bỏ qua' : (isDoneStep ? 'Hoàn thành' : 'Chờ thực hiện')}
-                      </Text>
-                    </View>
-                    {checkedList.length > 0 ? (
-                      <View style={{ paddingLeft: 24, marginTop: 4, gap: 2 }}>
-                        {checkedList.map((chk, ci) => (
-                          <Text key={`chk_${ci}`} style={[ui.meta, { color: C.ink2 }]}>✓ {chk}</Text>
-                        ))}
-                      </View>
-                    ) : null}
-                    {st.note ? (
-                      <Text style={[ui.meta, { paddingLeft: 24, marginTop: 4, color: C.ink2 }]}>Ghi chú: {st.note}</Text>
-                    ) : null}
-                    {stepPhotos.length > 0 ? (
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 24, marginTop: 6 }}>
-                        {stepPhotos.map((ph, pi) => (
-                          <Tap
-                            key={ph.id || `c_stph_${idx}_${pi}`}
-                            style={{ width: 58, height: 58, borderRadius: R.sm, overflow: 'hidden', borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }}
-                            onPress={() => setPreviewOrderPhoto({ uri: ph.uri, title: `Ảnh bước ${st.step_no}: ${st.title}` })}
-                            scaleTo={0.97}
-                          >
-                            <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
-                          </Tap>
-                        ))}
-                      </View>
-                    ) : null}
-                  </View>
-                );
-              })}
+              <ProcedureServices
+                procedure={o.procedure}
+                resetKey={o.code}
+                evidence={evidence}
+                onPreviewPhoto={setPreviewOrderPhoto}
+              />
             </Card>
           );
         })() : null}
+        {!o.quote && (o.materials || []).length && ['diagnosing', 'quoted', 'repairing', 'done'].includes(o.status) ? (
+          <Card style={{ marginTop: 12 }}>
+            <Text style={mx.tlTitle}>Vật tư & linh kiện thay thế</Text>
+            {o.materials.map((m) => (
+              <View key={m.id} style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8, gap: 8 }}>
+                <Text style={{ flex: 1, color: C.ink2 }} numberOfLines={2}>{m.name} · {m.qty} {m.unit}</Text>
+                {m.price != null ? <Text style={{ fontWeight: '700', color: C.ink }}>{formatVND(m.price * m.qty)}</Text> : null}
+              </View>
+            ))}
+          </Card>
+        ) : null}
         {(o.repairNotes || []).length ? (
           <Card style={{ marginTop: 12 }}>
-            <Text style={mx.tlTitle}>Nhật ký thi công</Text>
-            {o.repairNotes.map((n) => (
+            <Tap
+              onPress={() => setShowRepairNotes((v) => !v)}
+              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+            >
+              <Text style={[mx.tlTitle, { marginBottom: 0 }]}>Nhật ký thi công ({o.repairNotes.length})</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.primary }}>
+                {(showRepairNotes || !['done', 'cancelled'].includes(o.status)) ? 'Thu gọn ▴' : 'Xem ▾'}
+              </Text>
+            </Tap>
+            {(showRepairNotes || !['done', 'cancelled'].includes(o.status)) ? o.repairNotes.map((n) => (
               <View key={n.id} style={{ marginTop: 8 }}>
                 <Text style={{ color: C.ink2, lineHeight: 20 }}>{n.text}</Text>
                 <Text style={ui.meta}>{fmtDateTime(n.at)}</Text>
               </View>
-            ))}
+            )) : null}
           </Card>
         ) : null}
         {(() => {
@@ -2413,6 +2393,14 @@ export function OrderScreen({ params }) {
                     color={winfo.ok ? C.green : isNotStarted ? C.primary : isActivePending ? C.gold : C.muted}
                     style={{ marginTop: 6, height: 5 }}
                   />
+                </View>
+              ) : null}
+
+              {winfo.noWorkingDaysLeft ? (
+                <View style={{ marginTop: 10, padding: 10, borderRadius: R.sm, backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.redBorder }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.redInk, lineHeight: 18 }}>
+                    Không còn ngày làm việc trong thời hạn, vui lòng gọi hotline {winfo.supportHotline || HOTLINE} để được hỗ trợ tiếp nhận bảo hành.
+                  </Text>
                 </View>
               ) : null}
 
@@ -3890,5 +3878,4 @@ const mx = StyleSheet.create({
   dayLabel: { fontSize: 12, color: C.muted, fontWeight: '600' },
   dayDate: { fontSize: 14, color: C.ink, fontWeight: '800', marginTop: 2 },
   bigAvatar: { width: 92, height: 92, borderRadius: 32, backgroundColor: C.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  fl: { fontSize: 13, fontWeight: '700', color: C.ink2, marginTop: 18, marginBottom: 8 },
 });

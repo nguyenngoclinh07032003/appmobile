@@ -4,7 +4,7 @@ import { C, R, shadow, toneOf, grad } from '../../theme';
 import {
   CATEGORIES, SERVICES, REPAIR_SERVICES, ALL_SERVICES, COMMITMENTS, SERVICE_TYPES, TIPS, CAT_SHORT, HOTLINE, catLabel, catIcon, getService, formatVND, normalize, tierOf,
 } from '../../constants/data';
-import { useApp, customerStatusMeta, formatOrderTotal, amountRemaining, countValidVouchers } from '../../context';
+import { useApp, customerStatusMeta, amountRemaining, countValidVouchers } from '../../context';
 import { useScreenActive } from '../../navigation/ScreenActiveContext';
 import {
   Tap, IconBtn, IconBox, Card, SectionTitle, ServiceCard, Sheet, Btn, StatusChip, Media, Badge, ui, HScroll, AppIcon,

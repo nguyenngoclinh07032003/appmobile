@@ -9,6 +9,7 @@ import { formatVND, SAFETY_CHECKLIST_ITEMS } from '../../../constants/data';
 import { useApp, orderTotal, amountRemaining, cashToCollect, isQRPayment, bookedValue, billExtraAmount, tierPartDiscountAmount, lateDiscountAmount, isPaid, getPendingExternalEstimates } from '../../../context';
 import { Btn, Field, Sheet, Checkbox, Tap, Badge, ui, AppIcon } from '../../../components';
 import { pickCamera, pickImage } from '../../../utils/media';
+import { getCompletionAfterPhotos } from '../../../utils/procedureHelpers';
 import { toVietnamese } from '../../../utils/viText';
 import { useBusyRunner } from './useBusyRunner';
 import { tx } from './techStyles';
@@ -26,9 +27,7 @@ export function CompleteSheet({ o, visible, onClose, initialSummary = '', eviden
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [localPendingUris, setLocalPendingUris] = useState([]);
   const allEvidence = o ? (Array.isArray(evidence) ? evidence : (o.evidence || [])) : [];
-  const serverAfterPhotos = allEvidence.filter(
-    (e) => e?.stage === 'after' && e?.uri && (!e.procedureStepId || /hoàn thành|bàn giao/i.test(String(e.note || ''))),
-  );
+  const serverAfterPhotos = getCompletionAfterPhotos(allEvidence, o?.procedure);
   const [uploadedUris, setUploadedUris] = useState([]);
   const serverCountRef = useRef(serverAfterPhotos.length);
   const lastPickedUriRef = useRef(null);

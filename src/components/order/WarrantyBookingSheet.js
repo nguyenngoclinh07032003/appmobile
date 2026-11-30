@@ -91,7 +91,14 @@ export function WarrantyBookingSheet({
   const isCutoff = Boolean(winfo?.isCutoff);
   const isFinalDay = Boolean(winfo?.isFinalDay);
   const isIneligible = Boolean(winfo && !winfo.ok && !isCutoff);
-  const availableDates = winfo?.availableDates?.length ? winfo.availableDates : [formatYmd(new Date())];
+  const isNoWorkingDaysLeft = Boolean(
+    winfo?.ok &&
+    (winfo?.noWorkingDaysLeft ||
+      (winfo?.fromServer && Array.isArray(winfo?.availableDates) && winfo.availableDates.length === 0)),
+  );
+  const availableDates = isNoWorkingDaysLeft
+    ? []
+    : (winfo?.availableDates?.length ? winfo.availableDates : [formatYmd(new Date())]);
   const holidayOpts = useMemo(
     () => ({ holidays: s?.holidays || [], sundaysClosed: s?.sundaysClosed !== false }),
     [s?.holidays, s?.sundaysClosed],
@@ -454,6 +461,41 @@ export function WarrantyBookingSheet({
             <Btn
               title={`Gọi tổng đài ${hotline}`}
               variant="soft"
+              style={{ marginTop: 12 }}
+              onPress={() => Linking.openURL(`tel:${hotline.replace(/\s+/g, '')}`).catch(() => {})}
+            />
+          </View>
+          <Btn
+            title="Đóng"
+            variant="outline"
+            style={{ marginTop: 12, width: '100%' }}
+            onPress={onClose}
+          />
+        </View>
+      </Sheet>
+    );
+  }
+
+  if (isNoWorkingDaysLeft) {
+    return (
+      <Sheet visible={visible} onClose={onClose} title="Yêu cầu bảo hành">
+        <View style={styles.cutoffWrap}>
+          <View style={styles.cutoffIconBox}>
+            <AppIcon name="calendar" size={36} color={C.red} />
+          </View>
+          <Text style={styles.cutoffTitle}>Không còn ngày làm việc trong thời hạn</Text>
+          <Text style={styles.cutoffDesc}>
+            Không còn ngày làm việc trong thời hạn, vui lòng gọi hotline để được hỗ trợ tiếp nhận bảo hành cho đơn{' '}
+            <Text style={{ fontWeight: '800', color: C.ink }}>{order.code}</Text>.
+          </Text>
+          <View style={styles.cutoffCallCard}>
+            <Text style={styles.cutoffCallTitle}>Liên hệ hỗ trợ ngay</Text>
+            <Text style={styles.cutoffCallSub}>
+              Đội ngũ chăm sóc khách hàng Thợ Minh Đức sẽ kiểm tra và hỗ trợ đặt lịch bảo hành cho bạn.
+            </Text>
+            <Btn
+              title={`Gọi tổng đài ${hotline}`}
+              variant="danger"
               style={{ marginTop: 12 }}
               onPress={() => Linking.openURL(`tel:${hotline.replace(/\s+/g, '')}`).catch(() => {})}
             />
@@ -867,21 +909,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: C.muted,
     marginTop: 2,
-  },
-  itemBadge: {
-    fontSize: 11,
-    fontWeight: '700',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  itemBadgeActive: {
-    backgroundColor: C.primarySoft,
-    color: C.primary,
-  },
-  itemBadgeInactive: {
-    backgroundColor: C.surface,
-    color: C.faint,
   },
   dateRow: {
     flexDirection: 'row',

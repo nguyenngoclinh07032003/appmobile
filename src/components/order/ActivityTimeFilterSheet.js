@@ -480,29 +480,4 @@ const st = StyleSheet.create({
     borderRadius: 2,
     marginTop: 2,
   },
-  sortRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  sortBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 11,
-    borderRadius: R.md || 12,
-    borderWidth: 1.5,
-    borderColor: C.line,
-    backgroundColor: '#fff',
-  },
-  sortBtnActive: {
-    borderColor: C.primary,
-    backgroundColor: C.primarySoft,
-  },
-  sortBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: C.ink2,
-  },
 });

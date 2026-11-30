@@ -306,7 +306,7 @@ describe('parityRoleplayFixes: Customer <-> Tech Lead/Support parity', () => {
     assert.equal(elig.notStarted, true);
     assert.equal(elig.noWarranty, false);
     assert.equal(elig.daysLeft, 30);
-    assert.match(elig.text, /ngày mai/);
+    assert.match(elig.text, /chưa bắt đầu/i);
   });
 
   test('SUPPORT chưa check-in giữ confirmed/onway; OUT_OF_WARRANTY & SUPPLEMENTAL goodsTotal=0 tính chuẩn', () => {
@@ -568,7 +568,7 @@ describe('parityRoleplayFixes: Customer <-> Tech Lead/Support parity', () => {
     assert.equal(futureW.daysLeft, 30);
 
     const msg = viServerMessage('', 'WARRANTY_NOT_STARTED', 400);
-    assert.match(msg, /ngày mai/);
+    assert.match(msg, /chưa bắt đầu/i);
   });
 
   test('SUPPLEMENTAL SENT sau INITIAL giảm giá trừ đúng signedApprovedDelta vào extraAmount', () => {

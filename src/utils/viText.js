@@ -201,6 +201,16 @@ const ERROR_CODE_VI = {
   QUOTATION_NOT_FOUND: 'Không tìm thấy báo giá.',
   QUOTATION_PENDING: 'Đang có báo giá chờ khách duyệt.',
   QUOTATION_ALREADY_APPROVED: 'Báo giá đã được duyệt.',
+  QUOTATION_NOT_APPROVED: 'Báo giá chưa được khách duyệt.',
+  ACCOUNT_LOCKED: 'Tài khoản đã bị khóa, vui lòng liên hệ quản trị viên.',
+  ACCOUNT_INACTIVE: 'Tài khoản đã ngừng hoạt động, vui lòng liên hệ quản trị viên.',
+  INVALID_CURRENT_PASSWORD: 'Mật khẩu hiện tại không đúng.',
+  INVALID_PASSWORD: 'Mật khẩu không đúng.',
+  NOT_OWN_RECORD: 'Bạn không thể sửa hoặc xoá bản ghi của người khác.',
+  TECHNICIAN_INACTIVE: 'Tài khoản kỹ thuật viên hiện đang ngừng hoạt động.',
+  CATEGORY_INACTIVE: 'Danh mục dịch vụ này hiện đã tạm ngừng.',
+  PAYOS_NOT_CONFIGURED: 'Chuyển khoản ngân hàng tạm thời không khả dụng.',
+  OUTSIDE_BOOKING_WINDOW: 'Thời gian đặt lịch nằm ngoài khung cho phép. Vui lòng chọn giờ khác.',
   NO_LOCATION: 'Bật định vị để hệ thống kiểm tra khoảng cách tới nhà khách, rồi thử lại.',
   TOO_FAR: 'Bạn đang cách nhà khách hơn 20 km nên không nhận được đơn này.',
   TECHNICIAN_NOT_ELIGIBLE: 'Kỹ thuật viên không đủ điều kiện nhận đơn này.',
@@ -213,6 +223,7 @@ const ERROR_CODE_VI = {
   CUSTOMER_PAYS_BY_QR: 'Khách chọn chuyển khoản VietQR, thợ không thu tiền mặt.',
   PAYMENT_ALREADY_HANDED_OVER: 'Một số khoản tiền đã nằm trong đợt bàn giao khác.',
   PAYMENT_NOT_HANDOVERABLE: 'Chỉ nộp được các khoản tiền mặt đã xác nhận của chính bạn.',
+  VOUCHER_NOT_STARTED: 'Mã chưa đến thời gian áp dụng.',
   VOUCHER_EXPIRED: 'Mã giảm giá đã hết hạn.',
   VOUCHER_NOT_FOUND: 'Mã giảm giá không tồn tại.',
   VOUCHER_INVALID: 'Mã giảm giá không hợp lệ.',
@@ -221,7 +232,7 @@ const ERROR_CODE_VI = {
   WARRANTY_EXPIRED: 'Đơn đã hết thời hạn bảo hành.',
   WARRANTY_FINAL_DAY_CUTOFF: 'Hôm nay là ngày cuối bảo hành và đã quá giờ tiếp nhận của kỹ thuật viên.',
   WARRANTY_NOT_APPLICABLE: 'Dịch vụ này không áp dụng bảo hành.',
-  WARRANTY_NOT_STARTED: 'Thời hạn bảo hành chưa bắt đầu (áp dụng từ ngày mai sau khi đơn hoàn thành).',
+  WARRANTY_NOT_STARTED: 'Thời hạn bảo hành chưa bắt đầu.',
   NO_WARRANTY: 'Dịch vụ này không áp dụng bảo hành.',
   REVIEW_ALREADY_EXISTS: 'Bạn đã đánh giá đơn này.',
   FILE_TOO_LARGE: 'Ảnh quá lớn. Vui lòng chọn ảnh nhỏ hơn.',
@@ -280,6 +291,7 @@ const ERROR_CODE_VI = {
   TOO_FAR_FROM_CUSTOMER: 'Bạn đang ở quá xa nhà khách. Đến gần hơn và bật định vị chính xác rồi thử lại.',
   QUOTATION_REVISION_PENDING: 'Khách yêu cầu báo giá lại. Vui lòng gửi báo giá mới.',
   QUOTATION_DUPLICATES_BOOKED_SERVICE: 'Báo giá phát sinh chỉ ghi phần làm thêm, không ghi lại dịch vụ khách đã đặt.',
+  QUOTATION_DUPLICATE: 'Báo giá này giống báo giá khách đã duyệt.',
   REMIND_TOO_SOON: 'Chỉ nhắc khách tối đa 1 lần mỗi 10 phút.',
   NO_PENDING_QUOTATION: 'Không có báo giá nào đang chờ khách duyệt.',
   PHOTO_REQUIRED: 'Bước này cần ít nhất 1 ảnh.',
@@ -540,6 +552,19 @@ export const viServerMessage = (message, code, status) => {
   if (byCode) return byCode; // có mã lỗi đã biết: dùng câu chuẩn thay vì dịch từng cụm
   const out = toVietnamese(raw, '');
   return out && !looksEnglish(out) ? out : fallback;
+};
+
+// Chi tiết lỗi OUTSIDE_BOOKING_WINDOW: errors[0].message = "TOO_SOON" | "OUTSIDE_HOURS" | "TOO_FAR".
+export const viBookingWindowDetail = (errors = []) => {
+  const list = Array.isArray(errors) ? errors : [];
+  for (const e of list) {
+    const raw = String((e && typeof e === 'object' ? e.message : e) || '').trim().toUpperCase();
+    if (!raw) continue;
+    if (raw === 'TOO_SOON') return 'Giờ hẹn quá sát hiện tại. Vui lòng chọn khung giờ muộn hơn.';
+    if (raw === 'OUTSIDE_HOURS') return 'Ngoài khung giờ phục vụ. Vui lòng chọn giờ trong khung làm việc.';
+    if (raw === 'TOO_FAR') return 'Ngày hẹn quá xa hiện tại. Vui lòng chọn ngày gần hơn.';
+  }
+  return '';
 };
 
 // Chi tiết lỗi NON_WORKING_DAY: errors[].message = "SUNDAY" | "HOLIDAY:<tên ngày lễ>".

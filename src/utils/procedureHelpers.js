@@ -158,6 +158,42 @@ export function getProcedureStepDisplayPhotos(step, evidence = []) {
   });
 }
 
+// Tập hợp ảnh hoàn thành / bàn giao cho CompleteSheet:
+// Gồm ảnh stage='after' VÀ tự động dùng lại ảnh đã chụp ở bước bàn giao/hoàn thành (step_no > 1, đã DONE) để thợ không phải chụp lại 2 lần.
+export function getCompletionAfterPhotos(evidence = [], procedure = null) {
+  const list = Array.isArray(evidence) ? evidence : [];
+  const doneHandoverStepIds = new Set();
+  const doneHandoverPhotoIds = new Set();
+  flattenProcedureSteps(procedure).forEach((st) => {
+    if (Number(st?.step_no) > 1 && st?.status === 'DONE') {
+      if (st.step_id != null) doneHandoverStepIds.add(String(st.step_id));
+      if (Array.isArray(st.photo_ids)) {
+        st.photo_ids.forEach((pid) => {
+          if (pid != null) doneHandoverPhotoIds.add(String(pid));
+        });
+      }
+    }
+  });
+  const seen = new Set();
+  const out = [];
+  for (const e of list) {
+    if (!e?.uri) continue;
+    if (/ảnh kiểm tra quy trình tự động/i.test(String(e.note || ''))) continue;
+    const isAfterDirect =
+      e.stage === 'after' &&
+      (!e.procedureStepId || /hoàn thành|bàn giao/i.test(String(e.note || '')));
+    const isFromDoneStep =
+      (e.procedureStepId != null && doneHandoverStepIds.has(String(e.procedureStepId))) ||
+      (e.dbAttachmentId != null && doneHandoverPhotoIds.has(String(e.dbAttachmentId)));
+    if (!isAfterDirect && !isFromDoneStep) continue;
+    const key = e.id != null ? `id:${e.id}` : (e.dbAttachmentId != null ? `att:${e.dbAttachmentId}` : `uri:${e.uri}`);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+  }
+  return out;
+}
+
 // Phân bổ photo_ids cho các bước yêu cầu ảnh khi tự động đồng bộ:
 // - Chỉ các bước sau (step_no > 1, như Bước 3: Chạy thử và bàn giao) nhận ảnh AFTER_REPAIR.
 // - Bước 1 (step_no <= 1) không gắn ảnh hoàn thành và không upload ảnh thay thế.

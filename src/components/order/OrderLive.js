@@ -5,7 +5,7 @@ import { C } from '../../theme';
 import { useApp, timeAgo, isSupportAssignment } from '../../context';
 import { Card, ui, AppIcon } from '../common';
 
-const TICK_MS = 15000;
+const TICK_MS = 30000;
 
 /**
  * Theo dõi tiến độ di chuyển GPS của kỹ thuật viên.

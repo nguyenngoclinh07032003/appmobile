@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, Image, BackHandler,
 } from 'react-native';
-import { C, R, shadow, grad } from '../../theme';
+import { C, shadow, grad } from '../../theme';
 import { useApp } from '../../context';
 import { Btn, Tap, AppIcon } from '../../components';
 import { authErrorMessage } from '../../utils/authErrorMessages';
@@ -552,7 +552,6 @@ const st = StyleSheet.create({
     fontWeight: '500',
   },
   eyeToggle: { padding: 6 },
-  eyeIcon: { fontSize: 16 },
 
   // Error Banner
   errorBox: {
@@ -613,6 +612,5 @@ const st = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.line,
   },
-  securityIcon: { fontSize: 12 },
   securityText: { fontSize: 11, color: C.faint, fontWeight: '600' },
 });

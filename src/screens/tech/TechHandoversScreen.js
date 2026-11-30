@@ -210,12 +210,8 @@ export function TechHandoversScreen({ params }) {
     else setSelectedIds(new Set(pendingItems.map((it) => String(it.payment_id))));
   };
 
-  const handleSubmit = async () => {
+  const doSubmitHandover = async () => {
     if (submittingRef.current) return;
-    if (selectedIds.size === 0) {
-      u.alert('Chưa chọn khoản nào', 'Chọn ít nhất một khoản tiền mặt để nộp cho văn phòng.', '💵');
-      return;
-    }
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -247,6 +243,19 @@ export function TechHandoversScreen({ params }) {
       submittingRef.current = false;
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = () => {
+    if (submittingRef.current) return;
+    if (selectedIds.size === 0) {
+      u.alert('Chưa chọn khoản nào', 'Chọn ít nhất một khoản tiền mặt để nộp cho văn phòng.', '💵');
+      return;
+    }
+    u.confirm(
+      'Xác nhận nộp tiền mặt?',
+      `Gửi đợt bàn giao gồm ${selectedIds.size} khoản với tổng số tiền ${formatVND(selectedAmount)} về văn phòng?`,
+      doSubmitHandover,
+    );
   };
 
   return (

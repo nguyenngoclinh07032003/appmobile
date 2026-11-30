@@ -11,7 +11,7 @@ import {
   getService, formatVND, catIcon, catLabel, categorySlugOf, TECH_ME, MATERIALS, TECH_WORK_SHIFTS, TECH_STATUS_DESC, TECH_ORDER_STEPS, techStepIndexOf, HOTLINE,
   ALL_SERVICES, CATEGORIES,
 } from '../../constants/data';
-import { PASSWORD_MIN_LENGTH, BASE_WARRANTY_DAYS } from '../../constants';
+import { PASSWORD_MIN_LENGTH } from '../../constants';
 import {
   useApp, orderTotal, amountRemaining, formatOrderTotal, cashToCollect, bookedValue, tierPartDiscountAmount, lateDiscountAmount,
   isActiveOrder, dateKeyOf, todayKey, fmtDate, fmtDateTime, timeAgo,
@@ -36,21 +36,17 @@ import { toVnParts, vnDateKey } from '../../utils/vnTime';
 import { toVietnamese } from '../../utils/viText';
 import {
   Tap, Btn, IconBtn, IconBox, Card, TopBar, PageHead, Segmented, Chip, Badge, Stars, Field, Sheet, Radio, Checkbox,
-  EmptyState, Progress, Media, ListRow, Stepper, HScroll, ui, AppIcon, resolveSemanticTone,
+  EmptyState, Media, ListRow, HScroll, ui, AppIcon, resolveSemanticTone,
 } from '../../components';
 import { NotFoundView } from '../shared/actionHelpers';
 import { pickImage, pickCamera } from '../../utils/media';
 import { computeQuoteRangeTotals, formatRangeVND, matchReceiptsToQuoteLines } from '../../utils/externalPartsPricing';
 import {
-  getServiceSectionKey,
-  getServiceSectionStats,
-  getDefaultOpenServiceKeys,
-  computeNextOpenServiceKeysAfterTick,
   getIncompleteRequiredServiceKeys,
   getProcedureStepDisplayPhotos,
   stepRequiresPhoto,
 } from '../../utils/procedureHelpers';
-import { TrackingCard, SymptomBreakdownView } from '../../components/order';
+import { TrackingCard, SymptomBreakdownView, ProcedureServices } from '../../components/order';
 
 const customerDisplayName = (addr) => {
   const n = addr?.name || 'Khách hàng';
@@ -297,7 +293,7 @@ export function TechJobsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const onRefreshJobs = async () => {
     setRefreshing(true);
-    try { await Promise.resolve(a.syncFromBackend?.(null, true, { refreshLocation: true })); } catch (_e) { /* giữ danh sách hiện tại */ } finally { setRefreshing(false); }
+    try { await Promise.resolve(a.syncFromBackend?.(null, true, { refreshLocation: true, includeProfile: true })); } catch (_e) { /* giữ danh sách hiện tại */ } finally { setRefreshing(false); }
   };
   const done = d.myJobs.filter((o) => o.status === 'done');
   const cancelled = d.myJobs.filter((o) => o.status === 'cancelled');
@@ -1187,12 +1183,12 @@ function ReceiptCard({ o, editable, onPreviewPhoto }) {
   );
 }
 
-// Các bước thực hiện của việc: thu gọn theo từng dịch vụ (dropdown), mặc định mở dịch vụ đang chờ tiếp theo.
+// Các bước thực hiện của việc: hiển thị danh sách dịch vụ (mặc định đóng hết), bấm từng dịch vụ để xổ các bước.
 function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
   const { a, ui: u } = useApp();
   const proc = o.procedure;
   const services = Array.isArray(proc?.services) ? proc.services : [];
-  const [openServiceIds, setOpenServiceIds] = useState(() => getDefaultOpenServiceKeys(proc));
+  const [forceOpenKeys, setForceOpenKeys] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [checked, setChecked] = useState([]);
   const [photos, setPhotos] = useState([]);
@@ -1200,12 +1196,11 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setOpenServiceIds(getDefaultOpenServiceKeys(proc));
+    setForceOpenKeys(null);
     setOpenId(null);
     setChecked([]);
     setPhotos([]);
     setStepNote('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.code]);
 
   useEffect(() => {
@@ -1216,11 +1211,7 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
     if (!o.procedureIncompleteAt || !services.length) return;
     const incompleteKeys = getIncompleteRequiredServiceKeys(proc, o.procedureIncompleteErrors);
     if (incompleteKeys.length > 0) {
-      setOpenServiceIds((prev) => {
-        const next = new Set(prev);
-        incompleteKeys.forEach((k) => next.add(k));
-        return next;
-      });
+      setForceOpenKeys([...incompleteKeys]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [o.procedureIncompleteAt]);
@@ -1228,15 +1219,6 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
   if (!proc || services.length === 0) return null;
   const allDone = proc.total_steps > 0 && proc.done_steps === proc.total_steps;
   const progressPct = Math.min(100, Math.max(0, Number(proc.progress_percent) || 0));
-
-  const toggleService = (svKey) => {
-    setOpenServiceIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(svKey)) next.delete(svKey);
-      else next.add(svKey);
-      return next;
-    });
-  };
 
   const open = (st) => {
     if (busy || !editable || st.status !== 'PENDING') return;
@@ -1276,7 +1258,6 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
       setBusy(false);
     }
     if (!res?.ok) { u.alert('Chưa xong bước', res?.error || 'Vui lòng thử lại.', '⚠️'); return; }
-    setOpenServiceIds((prev) => computeNextOpenServiceKeysAfterTick(prev, proc, res.procedure || proc, st.step_id));
     setOpenId(null);
     setStepNote('');
     u.toast(`Đã xong bước ${st.step_no}`, '✅');
@@ -1294,147 +1275,129 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
         </View>
         <Text style={[ui.meta, { marginTop: 0, fontWeight: '700', color: allDone ? C.green : C.primary }]}>{progressPct}%</Text>
       </View>
-      <Text style={[ui.meta, { marginTop: 6, marginBottom: 8 }]}>
-        Bấm từng dịch vụ để xem và đánh dấu bước thực hiện (hoặc tự đồng bộ khi nộp biên bản).
-      </Text>
-      {services.map((sv, svIdx) => {
-        const svKey = getServiceSectionKey(sv, svIdx);
-        const isServiceOpen = openServiceIds.has(svKey);
-        const stats = getServiceSectionStats(sv);
-        const svSteps = Array.isArray(sv?.steps) ? sv.steps : [];
-        return (
-          <View key={svKey} style={{ borderTopWidth: 1, borderTopColor: C.line }}>
-            <Tap
-              onPress={() => toggleService(svKey)}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 11 }}
-            >
-              <Text style={{ fontSize: 13, fontWeight: '800', color: C.primary, width: 14 }}>
-                {isServiceOpen ? '▾' : '▸'}
-              </Text>
-              <Text style={{ flex: 1, fontWeight: '800', fontSize: 13.5, color: C.ink }} numberOfLines={2}>
-                {sv.service_name || 'Dịch vụ kỹ thuật'}
-              </Text>
-              <Text style={[ui.meta, { marginTop: 0, fontWeight: '700', color: stats.allDone ? C.green : C.muted }]}>
-                {stats.done}/{stats.total} bước
-              </Text>
-              {stats.allDone ? (
-                <Text style={{ fontSize: 13.5, fontWeight: '800', color: C.green }}>✓</Text>
-              ) : stats.hasRequiredPending ? (
-                <Text style={{ fontSize: 13.5, fontWeight: '800', color: C.gold }}>⚠</Text>
-              ) : null}
-            </Tap>
-            {isServiceOpen ? (
-              <View style={{ paddingLeft: 10, paddingBottom: 6 }}>
-                {svSteps.map((rawSt) => {
-                  const st = {
-                    ...rawSt,
-                    service_name: sv?.service_name || '',
-                    service_id: rawSt?.service_id ?? sv?.service_id ?? null,
-                    category_id: rawSt?.category_id ?? rawSt?.service_category_id ?? sv?.category_id ?? sv?.service_category_id ?? null,
-                  };
-                  const done = st.status !== 'PENDING';
-                  const isOpen = openId === st.step_id;
-                  const inScope = isStepInSupportScope(st, o, ALL_SERVICES);
-                  const stepPhotos = getProcedureStepDisplayPhotos(st, evidence);
-                  const checkedList = Array.isArray(st.checked_items) && st.checked_items.length
-                    ? st.checked_items
-                    : (done && st.status !== 'SKIPPED' && Array.isArray(st.items) ? st.items : []);
-                  return (
-                    <View key={st.step_id} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingVertical: 10, opacity: inScope ? 1 : 0.5 }}>
-                      <Tap onPress={() => open(st)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                        <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: done ? C.green : C.primarySoft }}>
-                          <Text style={{ color: done ? '#fff' : C.primary, fontWeight: '800', fontSize: 12 }}>{done ? '✓' : st.step_no}</Text>
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ fontWeight: '800', color: C.ink }}>{st.title}{st.is_required ? '' : ' (không bắt buộc)'}</Text>
-                          <Text style={ui.meta}>
-                            {stepRequiresPhoto(st) ? 'cần ảnh' : 'không bắt buộc ảnh'}
-                            {!inScope ? ' · Ngoài phạm vi phụ trách' : (done ? ` · ${st.status === 'SKIPPED' ? 'Bỏ qua' : 'Đã xong'}` : (editable ? ' · bấm để làm' : ''))}
-                          </Text>
-                        </View>
-                      </Tap>
-                      {done && !isOpen ? (
-                        <>
-                          {checkedList.length > 0 ? (
-                            <View style={{ paddingLeft: 36, marginTop: 6, gap: 2 }}>
-                              {checkedList.map((chk, ci) => (
-                                <Text key={`t_chk_${st.step_id}_${ci}`} style={[ui.meta, { color: C.ink2 }]}>✓ {chk}</Text>
-                              ))}
-                            </View>
-                          ) : null}
-                          {st.note ? (
-                            <Text style={[ui.meta, { paddingLeft: 36, marginTop: 4, color: C.ink2 }]}>Ghi chú: {st.note}</Text>
-                          ) : null}
-                        </>
-                      ) : null}
-                      {stepPhotos.length > 0 && !isOpen ? (
-                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, paddingLeft: 36 }}>
-                          {stepPhotos.map((ph, idx) => (
-                            <Tap
-                              key={ph.id || `stph_${st.step_id}_${idx}`}
-                              disabled={!onPreviewPhoto}
-                              onPress={() => onPreviewPhoto?.({ uri: ph.uri, title: `Ảnh bước ${st.step_no}: ${st.title}` })}
-                              style={{ width: 54, height: 54, borderRadius: R.sm, overflow: 'hidden', borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }}
-                            >
-                              <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
-                            </Tap>
-                          ))}
-                        </View>
-                      ) : null}
-                      {isOpen ? (
-                        <View style={{ marginTop: 10, gap: 6 }}>
-                          {(st.items || []).map((it) => (
-                            <Checkbox key={it} on={checked.includes(it)} label={it}
-                              onPress={() => setChecked((p) => (p.includes(it) ? p.filter((x) => x !== it) : [...p, it]))} />
-                          ))}
-                          {Number(st.step_no) > 1 ? (() => {
-                            const isHandoverStep = /bàn giao|hoàn thành|nghiệm thu/i.test(String(st.title || ''));
-                            const photoLabel = st.require_photo
-                              ? (isHandoverStep ? 'Ảnh hoàn thành / bàn giao (bắt buộc)' : 'Ảnh bước (bắt buộc)')
-                              : (isHandoverStep ? 'Ảnh hoàn thành / bàn giao' : 'Ảnh minh chứng (tuỳ chọn)');
-                            return (
-                              <View style={{ marginTop: 2 }}>
-                                <Text style={[ui.meta, { fontWeight: '700', marginBottom: 6 }]}>{photoLabel}</Text>
-                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                                  {photos.map((uri, i) => (
-                                    <View key={`${i}`} style={tx.thumb}>
-                                      <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
-                                      <Tap style={tx.thumbX} onPress={() => setPhotos((p) => p.filter((_, j) => j !== i))}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>✕</Text></Tap>
-                                    </View>
-                                  ))}
-                                  {photos.length < 5 ? (
-                                    <>
-                                      <Tap style={[tx.thumb, tx.thumbAdd]} onPress={() => addPhoto('camera')}>
-                                        <AppIcon name="camera" size={20} color={C.primary} strokeWidth={2.1} />
-                                        <Text style={{ fontSize: 10, color: C.primary, fontWeight: '700', marginTop: 2 }}>Chụp ảnh</Text>
-                                      </Tap>
-                                      <Tap style={[tx.thumb, tx.thumbAdd]} onPress={() => addPhoto('gallery')}>
-                                        <AppIcon name="image" size={20} color={C.primary} strokeWidth={2.1} />
-                                        <Text style={{ fontSize: 10, color: C.primary, fontWeight: '700', marginTop: 2 }}>Tải ảnh lên</Text>
-                                      </Tap>
-                                    </>
-                                  ) : null}
-                                </View>
-                              </View>
-                            );
-                          })() : null}
-                          <Field
-                            label="Ghi chú bước (tuỳ chọn)"
-                            value={stepNote}
-                            onChangeText={setStepNote}
-                            placeholder="Ghi chú nhanh nếu có…"
-                          />
-                          <Btn title={busy ? 'Đang gửi…' : `Xong bước ${st.step_no}`} disabled={busy} onPress={() => finish(st)} />
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            ) : null}
-          </View>
+      {(() => {
+        const reqPending = services.reduce(
+          (acc, sv) => acc + (Array.isArray(sv?.steps) ? sv.steps.filter((st) => Boolean(st?.is_required) && st?.status === 'PENDING').length : 0),
+          0,
         );
-      })}
+        if (editable && reqPending > 0) {
+          return (
+            <Text style={[ui.meta, { marginTop: 6, marginBottom: 8, color: C.goldInk, fontWeight: '700' }]}>
+              ⚠ Còn {reqPending} bước bắt buộc chưa xong — bấm tên dịch vụ bên dưới để mở và đánh dấu.
+            </Text>
+          );
+        }
+        return (
+          <Text style={[ui.meta, { marginTop: 6, marginBottom: 8 }]}>
+            Bấm từng dịch vụ để xem và đánh dấu bước thực hiện (hoặc tự đồng bộ khi nộp biên bản).
+          </Text>
+        );
+      })()}
+      <ProcedureServices
+        procedure={proc}
+        resetKey={o.code}
+        forceOpenKeys={forceOpenKeys}
+        showRequiredWarning
+        renderStep={(st) => {
+          const done = st.status !== 'PENDING';
+          const isOpen = openId === st.step_id;
+          const inScope = isStepInSupportScope(st, o, ALL_SERVICES);
+          const stepPhotos = getProcedureStepDisplayPhotos(st, evidence);
+          const checkedList = Array.isArray(st.checked_items) && st.checked_items.length
+            ? st.checked_items
+            : (done && st.status !== 'SKIPPED' && Array.isArray(st.items) ? st.items : []);
+          return (
+            <View key={st.step_id} style={{ borderTopWidth: 1, borderTopColor: C.line, paddingVertical: 10, opacity: inScope ? 1 : 0.5 }}>
+              <Tap onPress={() => open(st)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: done ? C.green : C.primarySoft }}>
+                  <Text style={{ color: done ? '#fff' : C.primary, fontWeight: '800', fontSize: 12 }}>{done ? '✓' : st.step_no}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '800', color: C.ink }}>{st.title}{st.is_required ? '' : ' (không bắt buộc)'}</Text>
+                  <Text style={ui.meta}>
+                    {stepRequiresPhoto(st) ? 'cần ảnh' : 'không bắt buộc ảnh'}
+                    {!inScope ? ' · Ngoài phạm vi phụ trách' : (done ? ` · ${st.status === 'SKIPPED' ? 'Bỏ qua' : 'Đã xong'}` : (editable ? ' · bấm để làm' : ''))}
+                  </Text>
+                </View>
+              </Tap>
+              {done && !isOpen ? (
+                <>
+                  {checkedList.length > 0 ? (
+                    <View style={{ paddingLeft: 36, marginTop: 6, gap: 2 }}>
+                      {checkedList.map((chk, ci) => (
+                        <Text key={`t_chk_${st.step_id}_${ci}`} style={[ui.meta, { color: C.ink2 }]}>✓ {chk}</Text>
+                      ))}
+                    </View>
+                  ) : null}
+                  {st.note ? (
+                    <Text style={[ui.meta, { paddingLeft: 36, marginTop: 4, color: C.ink2 }]}>Ghi chú: {st.note}</Text>
+                  ) : null}
+                </>
+              ) : null}
+              {stepPhotos.length > 0 && !isOpen ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, paddingLeft: 36 }}>
+                  {stepPhotos.map((ph, idx) => (
+                    <Tap
+                      key={ph.id || `stph_${st.step_id}_${idx}`}
+                      disabled={!onPreviewPhoto}
+                      onPress={() => onPreviewPhoto?.({ uri: ph.uri, title: `Ảnh bước ${st.step_no}: ${st.title}` })}
+                      style={{ width: 54, height: 54, borderRadius: R.sm, overflow: 'hidden', borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }}
+                    >
+                      <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                    </Tap>
+                  ))}
+                </View>
+              ) : null}
+              {isOpen ? (
+                <View style={{ marginTop: 10, gap: 6 }}>
+                  {(st.items || []).map((it) => (
+                    <Checkbox key={it} on={checked.includes(it)} label={it}
+                      onPress={() => setChecked((p) => (p.includes(it) ? p.filter((x) => x !== it) : [...p, it]))} />
+                  ))}
+                  {Number(st.step_no) > 1 ? (() => {
+                    const isHandoverStep = /bàn giao|hoàn thành|nghiệm thu/i.test(String(st.title || ''));
+                    const photoLabel = st.require_photo
+                      ? (isHandoverStep ? 'Ảnh hoàn thành / bàn giao (bắt buộc)' : 'Ảnh bước (bắt buộc)')
+                      : (isHandoverStep ? 'Ảnh hoàn thành / bàn giao' : 'Ảnh minh chứng (tuỳ chọn)');
+                    return (
+                      <View style={{ marginTop: 2 }}>
+                        <Text style={[ui.meta, { fontWeight: '700', marginBottom: 6 }]}>{photoLabel}</Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                          {photos.map((uri, i) => (
+                            <View key={`${i}`} style={tx.thumb}>
+                              <Image source={{ uri }} style={{ width: '100%', height: '100%' }} />
+                              <Tap style={tx.thumbX} onPress={() => setPhotos((p) => p.filter((_, j) => j !== i))}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>✕</Text></Tap>
+                            </View>
+                          ))}
+                          {photos.length < 5 ? (
+                            <>
+                              <Tap style={[tx.thumb, tx.thumbAdd]} onPress={() => addPhoto('camera')}>
+                                <AppIcon name="camera" size={20} color={C.primary} strokeWidth={2.1} />
+                                <Text style={{ fontSize: 10, color: C.primary, fontWeight: '700', marginTop: 2 }}>Chụp ảnh</Text>
+                              </Tap>
+                              <Tap style={[tx.thumb, tx.thumbAdd]} onPress={() => addPhoto('gallery')}>
+                                <AppIcon name="image" size={20} color={C.primary} strokeWidth={2.1} />
+                                <Text style={{ fontSize: 10, color: C.primary, fontWeight: '700', marginTop: 2 }}>Tải ảnh lên</Text>
+                              </Tap>
+                            </>
+                          ) : null}
+                        </View>
+                      </View>
+                    );
+                  })() : null}
+                  <Field
+                    label="Ghi chú bước (tuỳ chọn)"
+                    value={stepNote}
+                    onChangeText={setStepNote}
+                    placeholder="Ghi chú nhanh nếu có…"
+                  />
+                  <Btn title={busy ? 'Đang gửi…' : `Xong bước ${st.step_no}`} disabled={busy} onPress={() => finish(st)} />
+                </View>
+              ) : null}
+            </View>
+          );
+        }}
+      />
     </Card>
   );
 }
@@ -1533,6 +1496,14 @@ export function TechJobScreen({ params }) {
       resubscribeOrderRoom(jobReqId);
     }
   }, [jobReqId, mine]);
+
+  // Tải hoá đơn chi tiết của việc khi mở màn hoặc khi trạng thái server thay đổi (không tải hàng loạt lúc đồng bộ).
+  const jobCode = o?.code || null;
+  const jobBackendStatus = o?.backendStatus || null;
+  useEffect(() => {
+    if (!jobCode || !mine) return;
+    aRef.current?.loadTechnicianJobDetails?.(jobCode);
+  }, [jobCode, jobBackendStatus, mine]);
 
   if (!o) {
     return (
@@ -2054,10 +2025,25 @@ export function TechJobScreen({ params }) {
         {/* ===== Đang chờ khách xác nhận hoá đơn chi phí cuối ===== */}
         {!isSupport && mine && o.externalPriceState === 'awaiting_customer_approval' ? (
           <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
-            <Text style={{ fontWeight: '800', color: C.primary, fontSize: 13.5 }}>Đang chờ khách xác nhận hoá đơn chi phí cuối</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text style={{ fontWeight: '800', color: C.primary, fontSize: 13.5, flex: 1 }}>
+                Bước 1/2 đã gửi · Chờ khách xác nhận hoá đơn cuối
+              </Text>
+              <Badge text="Chờ duyệt" fg={C.primary} bg={C.primarySoft} />
+            </View>
             <Text style={[ui.meta, { color: C.ink2, marginTop: 4, lineHeight: 18 }]}>
-              Bạn đã gửi mức giá vật tư phát sinh cuối cùng. Khi khách xác nhận tổng hoá đơn, bạn chỉ cần bấm “Ký bàn giao & Mở TT” để hoàn tất.
+              Khi khách bấm xác nhận tổng hoá đơn trên app, bạn sẽ sang Bước 2/2 (“Ký bàn giao & Mở TT”) để hoàn tất.
             </Text>
+            <View style={{ marginTop: 10 }}>
+              <Btn
+                title={isBusy(`remind-ext:${o.code}`) ? 'Đang gửi nhắc…' : 'Nhắc khách xác nhận hoá đơn'}
+                icon="bell"
+                small
+                variant="soft"
+                disabled={isBusy(`remind-ext:${o.code}`)}
+                onPress={() => run(`remind-ext:${o.code}`, () => a.remindQuote(o.code))}
+              />
+            </View>
           </Card>
         ) : null}
 

@@ -2,7 +2,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { API_BASE_URL, APP_CONFIG } from '../constants/config';
-import { viServerMessage, viFieldError, toVietnamese, viNonWorkingDayDetail, extractDuplicateRequestCode } from '../utils/viText';
+import { viServerMessage, viFieldError, toVietnamese, viNonWorkingDayDetail, viBookingWindowDetail, extractDuplicateRequestCode } from '../utils/viText';
 
 // Mã lỗi nghĩa là việc không còn được giao cho thợ / đã hết hạn / đã có thợ khác nhận.
 // AppContext đăng ký onJobGone để gỡ việc khỏi màn hình thợ ngay.
@@ -437,6 +437,8 @@ async function rawRequest(endpoint, options = {}) {
       const errCode = String(resData?.code || '').toUpperCase();
       if (errCode === 'NON_WORKING_DAY') {
         errMsg = viNonWorkingDayDetail(resData?.errors) || errMsg;
+      } else if (errCode === 'OUTSIDE_BOOKING_WINDOW') {
+        errMsg = viBookingWindowDetail(resData?.errors) || errMsg;
       } else if (errCode === 'DUPLICATE_REQUEST') {
         const dupCode = extractDuplicateRequestCode(resData?.errors);
         errMsg = dupCode ? `${viServerMessage(null, 'DUPLICATE_REQUEST', res.status)} Mã đơn: ${dupCode}.` : errMsg;

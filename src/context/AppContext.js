@@ -110,6 +110,7 @@ import {
   leaveOrderRoom,
   resubscribeOrderRoom,
   reconnectSocket,
+  isSocketConnected,
 } from "../services/socketService";
 import { API_BASE_URL } from "../constants/config";
 import { authErrorMessage } from "../utils/authErrorMessages";
@@ -1244,28 +1245,42 @@ export function AppProvider({ children }) {
   // Lưu trạng thái theo từng tab trên Web (sessionStorage) để mở 2 tab (1 tab Khách + 1 tab Thợ) không ghi đè mất đơn của nhau.
   const storageHydratedRef = useRef(IS_WEB_STORAGE);
   const lastWritten = useRef("");
+  const persistTimerRef = useRef(null);
   useEffect(() => {
-    if (!storageHydratedRef.current) return;
-    const { auth, ...rest } = s;
-    const payload = { ...rest, role: auth?.role || rest.role, savedAccountId: auth?.id || null };
-    let raw;
-    try {
-      raw = JSON.stringify(payload);
-    } catch (e) {
-      return;
-    }
-    if (raw === lastWritten.current) return;
-    lastWritten.current = raw;
-    if (IS_WEB_STORAGE) {
+    if (!storageHydratedRef.current) return undefined;
+    clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = setTimeout(() => {
+      const { auth, ...rest } = stateRef.current;
+      // Không lưu các trường tạm (tracking) vào bộ nhớ máy và gom ghi tối đa 1 lần mỗi giây.
+      const cleanOrders = Array.isArray(rest.orders)
+        ? rest.orders.map(({ tracking: _tr, ...o }) => o)
+        : rest.orders;
+      const payload = {
+        ...rest,
+        orders: cleanOrders,
+        role: auth?.role || rest.role,
+        savedAccountId: auth?.id || null,
+      };
+      let raw;
       try {
-        if (typeof sessionStorage !== "undefined") sessionStorage.setItem(KEY, raw);
-        if (typeof localStorage !== "undefined") localStorage.removeItem(KEY);
+        raw = JSON.stringify(payload);
       } catch (e) {
-        /* quota / private mode */
+        return;
       }
-    } else {
-      writeJson(KEY, payload, "local");
-    }
+      if (raw === lastWritten.current) return;
+      lastWritten.current = raw;
+      if (IS_WEB_STORAGE) {
+        try {
+          if (typeof sessionStorage !== "undefined") sessionStorage.setItem(KEY, raw);
+          if (typeof localStorage !== "undefined") localStorage.removeItem(KEY);
+        } catch (e) {
+          /* quota / private mode */
+        }
+      } else {
+        writeJson(KEY, payload, "local");
+      }
+    }, 1000);
+    return () => clearTimeout(persistTimerRef.current);
   }, [s]);
 
   // ------------------------- Điều hướng -------------------------
@@ -1295,109 +1310,106 @@ export function AppProvider({ children }) {
     setWarrantyQuery("");
     setSvc({ tab: "bao-duong", category: null, kindCat: "all", sort: "popular" });
   };
-  // Đồng hồ 30s: đơn bắn cho thợ tự biến mất khi quá hạn tiếp nhận; khách được báo khi đơn quá hạn chưa có thợ nhận.
-  const [nowTick, setNowTick] = useState(() => Date.now());
+  // Kiểm tra định kỳ 30s qua ref (KHÔNG đặt nowTick trong state chung để tránh re-render toàn app mỗi 30 giây).
   const isTechRole = s.auth?.role === "tech";
   const isCustomerRole = s.auth?.role === "customer";
   useEffect(() => {
     if (!isTechRole && !isCustomerRole) return undefined;
-    setNowTick(Date.now());
-    const id = setInterval(() => setNowTick(Date.now()), 30 * 1000);
+    const runExpiryAndWarrantySweep = () => {
+      const curState = stateRef.current;
+      const orders = curState?.orders || [];
+      if (!orders.length) return;
+      const now = Date.now();
+      if (isTechRole) {
+        if (!orders.some((o) => isOfferExpired(o, now))) return;
+        setS((p) => ({
+          ...p,
+          orders: p.orders.filter((o) => !isOfferExpired(o, now)),
+        }));
+        return;
+      }
+      if (isCustomerRole) {
+        const expired = orders.filter(
+          (o) => isOfferExpired(o, now) && !o.expiredNotified,
+        );
+        if (expired.length) {
+          const codes = new Set(expired.map((o) => o.code));
+          setS((p) => ({
+            ...p,
+            orders: p.orders.map((o) =>
+              codes.has(o.code) ? { ...o, expiredNotified: true } : o,
+            ),
+            notifications: expired.reduce(
+              (list, o) =>
+                pushNotif(
+                  { notifications: list },
+                  {
+                    icon: "⏰",
+                    title: `Đơn ${o.code} quá hạn tiếp nhận`,
+                    body: "Chưa có thợ nhận đơn trong khung giờ bạn chọn. Vui lòng đổi giờ hẹn hoặc gọi tổng đài để được hỗ trợ.",
+                    link: { name: "order", params: { code: o.code } },
+                  },
+                ),
+              p.notifications,
+            ),
+          }));
+          playNotificationSound("notification");
+          uiRef.current?.toast(`Đơn ${expired[0].code} quá hạn tiếp nhận`, "⏰");
+        }
+
+        // Cảnh báo tự động trước khi hết hạn bảo hành (D-7, D-3, D-1)
+        const alertable = [];
+        for (const o of orders) {
+          if (o.status !== "done" || o.kind === "warranty" || !o.doneAt) continue;
+          const info = warrantyInfo(o, orders, curState.lifetimePoints || 0);
+          if (!info.ok) continue;
+          const milestone = WARRANTY_ALERT_MILESTONES.includes(info.daysLeft) ? info.daysLeft : null;
+          if (!milestone) continue;
+          const notifiedKey = `warranty_alert_${milestone}`;
+          if (!o[notifiedKey]) {
+            alertable.push({ order: o, milestone, notifiedKey });
+          }
+        }
+        if (alertable.length) {
+          setS((p) => {
+            let currentNotifs = p.notifications;
+            const updatedOrders = p.orders.map((ord) => {
+              const item = alertable.find((a) => a.order.code === ord.code);
+              if (item) return { ...ord, [item.notifiedKey]: true };
+              return ord;
+            });
+            for (const item of alertable) {
+              const { order, milestone } = item;
+              let title = `🛡️ Đơn ${order.code} còn ${milestone} ngày bảo hành`;
+              let body = `Thiết bị của bạn còn ${milestone} ngày bảo hành miễn phí. Nếu phát sinh sự cố, hãy gửi yêu cầu để thợ hỗ trợ kịp thời nhé!`;
+              if (milestone === 1) {
+                title = `🚨 Cơ hội cuối: Đơn ${order.code} sắp hết hạn bảo hành`;
+                body = `Hôm nay là ngày cuối cùng trong thời hạn bảo hành. Vui lòng kiểm tra lại thiết bị và gửi yêu cầu trước 18h00!`;
+              }
+              currentNotifs = pushNotif(
+                { notifications: currentNotifs },
+                {
+                  icon: "🛡️",
+                  title,
+                  body,
+                  link: { name: "order", params: { code: order.code } },
+                },
+              );
+            }
+            return {
+              ...p,
+              orders: updatedOrders,
+              notifications: currentNotifs,
+            };
+          });
+          playNotificationSound("notification");
+        }
+      }
+    };
+    runExpiryAndWarrantySweep();
+    const id = setInterval(runExpiryAndWarrantySweep, 30 * 1000);
     return () => clearInterval(id);
   }, [isTechRole, isCustomerRole]);
-  // Dọn khỏi bộ nhớ các đơn chờ nhận đã quá hạn tiếp nhận.
-  useEffect(() => {
-    if (!isTechRole) return;
-    if (!s.orders.some((o) => isOfferExpired(o, nowTick))) return;
-    setS((p) => ({
-      ...p,
-      orders: p.orders.filter((o) => !isOfferExpired(o, nowTick)),
-    }));
-  }, [isTechRole, nowTick, s.orders]);
-  // Khách: đơn đã tới giờ hẹn mà chưa có thợ nhận -> báo 1 lần cho mỗi đơn.
-  useEffect(() => {
-    if (!isCustomerRole) return;
-    const expired = s.orders.filter(
-      (o) => isOfferExpired(o, nowTick) && !o.expiredNotified,
-    );
-    if (!expired.length) return;
-    const codes = new Set(expired.map((o) => o.code));
-    setS((p) => ({
-      ...p,
-      orders: p.orders.map((o) =>
-        codes.has(o.code) ? { ...o, expiredNotified: true } : o,
-      ),
-      notifications: expired.reduce(
-        (list, o) =>
-          pushNotif(
-            { notifications: list },
-            {
-              icon: "⏰",
-              title: `Đơn ${o.code} quá hạn tiếp nhận`,
-              body: "Chưa có thợ nhận đơn trong khung giờ bạn chọn. Vui lòng đổi giờ hẹn hoặc gọi tổng đài để được hỗ trợ.",
-              link: { name: "order", params: { code: o.code } },
-            },
-          ),
-        p.notifications,
-      ),
-    }));
-    playNotificationSound("notification");
-    uiRef.current?.toast(`Đơn ${expired[0].code} quá hạn tiếp nhận`, "⏰");
-  }, [isCustomerRole, nowTick, s.orders]);
-
-  // Khách: Cảnh báo tự động trước khi hết hạn bảo hành (D-7, D-3, D-1)
-  useEffect(() => {
-    if (!isCustomerRole) return;
-    const alertable = [];
-    for (const o of s.orders) {
-      if (o.status !== "done" || o.kind === "warranty" || !o.doneAt) continue;
-      // Dùng chung warrantyInfo: đúng số ngày theo hạng, bỏ đơn không thuộc diện bảo hành
-      // hoặc đang có yêu cầu bảo hành mở, không báo khi đã quá giờ chốt ngày cuối.
-      const info = warrantyInfo(o, s.orders, s.lifetimePoints || 0);
-      if (!info.ok) continue;
-      const milestone = WARRANTY_ALERT_MILESTONES.includes(info.daysLeft) ? info.daysLeft : null;
-      if (!milestone) continue;
-      const notifiedKey = `warranty_alert_${milestone}`;
-      if (!o[notifiedKey]) {
-        alertable.push({ order: o, milestone, notifiedKey });
-      }
-    }
-    if (!alertable.length) return;
-    setS((p) => {
-      let currentNotifs = p.notifications;
-      const updatedOrders = p.orders.map((ord) => {
-        const item = alertable.find((a) => a.order.code === ord.code);
-        if (item) {
-          return { ...ord, [item.notifiedKey]: true };
-        }
-        return ord;
-      });
-      for (const item of alertable) {
-        const { order, milestone } = item;
-        let title = `🛡️ Đơn ${order.code} còn ${milestone} ngày bảo hành`;
-        let body = `Thiết bị của bạn còn ${milestone} ngày bảo hành miễn phí. Nếu phát sinh sự cố, hãy gửi yêu cầu để thợ hỗ trợ kịp thời nhé!`;
-        if (milestone === 1) {
-          title = `🚨 Cơ hội cuối: Đơn ${order.code} sắp hết hạn bảo hành`;
-          body = `Hôm nay là ngày cuối cùng trong thời hạn bảo hành. Vui lòng kiểm tra lại thiết bị và gửi yêu cầu trước 18h00!`;
-        }
-        currentNotifs = pushNotif(
-          { notifications: currentNotifs },
-          {
-            icon: "🛡️",
-            title,
-            body,
-            link: { name: "order", params: { code: order.code } },
-          },
-        );
-      }
-      return {
-        ...p,
-        orders: updatedOrders,
-        notifications: currentNotifs,
-      };
-    });
-    playNotificationSound("notification");
-  }, [isCustomerRole, nowTick, s.orders]);
 
   const nav = {
     tab,
@@ -1790,6 +1802,19 @@ export function AppProvider({ children }) {
     return catalogSyncPromiseRef.current;
   };
 
+  const lastProfileSyncAtRef = useRef(0);
+  const lastSingleOrderFetchRef = useRef(new Map());
+  const procLoadingRef = useRef(new Set());
+  const appStateRef = useRef(AppState.currentState || "active");
+  const refreshOrderByIdRef = useRef(null);
+
+  const JOB_GONE_CODES = new Set([
+    "JOB_NOT_FOUND",
+    "JOB_NOT_ACTIVE",
+    "REQUEST_NOT_FOUND",
+    "ASSIGNMENT_NOT_FOUND",
+  ]);
+
   const syncFromBackend = async (overrideAccount = null, force = false, opts = {}) => {
     const acc = overrideAccount || s.auth;
     if (!acc) return;
@@ -1798,6 +1823,44 @@ export function AppProvider({ children }) {
     const isSameAccount = (p) =>
       Boolean(p?.auth) &&
       (!acc.id || !p.auth.id || String(p.auth.id) === String(acc.id));
+
+    // Nhóm thông báo độc lập: chỉ tải getNotifications() mà không chặn sync chính.
+    if (opts?.notificationsOnly) {
+      const hasValidToken = await ensureAccessToken();
+      if (!hasValidToken || !authTokens.get()) return;
+      const notifRes = await hrmssApi.getNotifications().catch(() => ({ ok: false }));
+      const notifItems = okItems(notifRes);
+      if (notifItems) {
+        up((p) => {
+          if (!isSameAccount(p)) return {};
+          if (acc.role === "tech") {
+            return {
+              techNotifs: notifItems
+                .map((n) => mapBackendNotification(n, p.orders || [], "tech-job"))
+                .filter((n) =>
+                  shouldKeepNotificationAfterClear(
+                    n,
+                    p.techNotifClearedAt,
+                    p.techNotifKeptIds,
+                  ),
+                ),
+            };
+          }
+          const localNotifs = (p.notifications || []).filter((n) => !n.dbNotificationId);
+          const serverNotifs = notifItems
+            .map((n) => mapBackendNotification(n, p.orders || [], "order"))
+            .filter((n) =>
+              shouldKeepNotificationAfterClear(
+                n,
+                p.notifClearedAt,
+                p.notifKeptIds,
+              ),
+            );
+          return { notifications: [...serverNotifs, ...localNotifs] };
+        });
+      }
+      return;
+    }
 
     // Chống gọi dồn dập (throttling): tối thiểu 3 giây giữa 2 lần sync, trừ khi gọi trực tiếp với force = true
     const now = Date.now();
@@ -1808,6 +1871,17 @@ export function AppProvider({ children }) {
     }
     syncingRef.current = true;
     lastSyncAt.current = now;
+
+    // Tách đồng bộ thành 3 nhóm: hồ sơ / dữ liệu ít đổi chỉ tải lúc mở app, khi quá 5 phút, hoặc khi yêu cầu rõ.
+    const PROFILE_SYNC_TTL_MS = 5 * 60 * 1000;
+    const isOrdersOnly = Boolean(opts?.ordersOnly);
+    const shouldFetchNotifications = !isOrdersOnly || Boolean(opts?.includeNotifications);
+    const shouldFetchProfile =
+      opts?.includeProfile === true ||
+      (!isOrdersOnly &&
+        (lastProfileSyncAtRef.current === 0 ||
+          now - lastProfileSyncAtRef.current >= PROFILE_SYNC_TTL_MS));
+    const skippedRes = Promise.resolve({ ok: false, _skipped: true });
 
     try {
       // Đảm bảo access token còn hạn trước khi bắn hàng loạt request đồng bộ song song
@@ -1827,15 +1901,18 @@ export function AppProvider({ children }) {
             walletRes,
             catalogRes,
           ] = await Promise.all([
-            hrmssApi.getMe(),
-            hrmssApi.getCustomerAddresses(),
+            shouldFetchProfile ? hrmssApi.getMe() : skippedRes,
+            shouldFetchProfile ? hrmssApi.getCustomerAddresses() : skippedRes,
             hrmssApi.getCustomerRequests("ALL"),
-            hrmssApi.getEmailVerificationStatus(),
-            hrmssApi.getNotifications(),
-            hrmssApi.getLoyalty(),
-            hrmssApi.getVoucherWallet("AVAILABLE"),
-            hrmssApi.getVoucherCatalog(),
+            shouldFetchProfile ? hrmssApi.getEmailVerificationStatus() : skippedRes,
+            shouldFetchNotifications ? hrmssApi.getNotifications() : skippedRes,
+            shouldFetchProfile ? hrmssApi.getLoyalty() : skippedRes,
+            shouldFetchProfile ? hrmssApi.getVoucherWallet("AVAILABLE") : skippedRes,
+            shouldFetchProfile ? hrmssApi.getVoucherCatalog() : skippedRes,
           ]);
+          if (shouldFetchProfile && (meRes.ok || addrRes.ok)) {
+            lastProfileSyncAtRef.current = Date.now();
+          }
           if (!authTokens.get()) return;
           const serverProfile =
             meRes.ok && meRes.data?.profile ? meRes.data.profile : null;
@@ -2272,11 +2349,14 @@ export function AppProvider({ children }) {
             await Promise.all([
               hrmssApi.getTechnicianJobs("ALL"),
               hrmssApi.getTechnicianOpenRequests(),
-              hrmssApi.getTechnicianMaterials(),
-              hrmssApi.getNotifications(),
-              hrmssApi.getTechnicianProfile(),
-              hrmssApi.getTechnicianReviews(),
+              shouldFetchProfile ? hrmssApi.getTechnicianMaterials() : skippedRes,
+              shouldFetchNotifications ? hrmssApi.getNotifications() : skippedRes,
+              shouldFetchProfile ? hrmssApi.getTechnicianProfile() : skippedRes,
+              shouldFetchProfile ? hrmssApi.getTechnicianReviews() : skippedRes,
             ]);
+          if (shouldFetchProfile && (profRes.ok || techMatRes.ok)) {
+            lastProfileSyncAtRef.current = Date.now();
+          }
           if (!authTokens.get()) return;
           if (!jobsRes.ok) {
             // eslint-disable-next-line no-console
@@ -2303,10 +2383,10 @@ export function AppProvider({ children }) {
               : [];
           const {
             activeJobsList,
-            billJobIds,
             openItemsWithPhotoAccess,
           } = selectTechJobsForHydration(allJobsRaw, openItemsRaw);
-          const [photoLists, reqPhotoLists, openReqPhotoLists, jobBills] = await Promise.all([
+          // Bỏ tải hoá đơn hàng loạt (getTechnicianJobBill) khi đồng bộ: hoá đơn sẽ tải khi mở chi tiết việc hoặc khi có sự kiện của việc đó.
+          const [photoLists, reqPhotoLists, openReqPhotoLists] = await Promise.all([
             Promise.all(
               activeJobsList.map((j) =>
                 hrmssApi.listJobPhotos(String(j.assignment_id)).catch(() => null),
@@ -2324,18 +2404,8 @@ export function AppProvider({ children }) {
                 hrmssApi.listRequestPhotos(r.request_id).catch(() => null),
               ),
             ),
-            // Hoá đơn của việc (tiền mặt cần thu, giảm giá): GET /technician/jobs/:id/bill.
-            Promise.all(
-              billJobIds.map((id) =>
-                hrmssApi.getTechnicianJobBill(id).catch(() => null),
-              ),
-            ),
           ]);
           const billByJob = new Map();
-          billJobIds.forEach((id, i) => {
-            if (jobBills[i]?.ok && jobBills[i].data?.bill)
-              billByJob.set(id, jobBills[i].data);
-          });
           const evidenceByJob = new Map();
           const fetchedEvidenceIds = new Set();
           activeJobsList.forEach((j, i) => {
@@ -2762,18 +2832,29 @@ export function AppProvider({ children }) {
       if (now - lastFocusSync < 2000) return;
       lastFocusSync = now;
       const isTech = stateRef.current?.auth?.role === "tech";
-      syncRef.current?.(null, true, isTech ? { refreshLocation: true } : {});
+      const profileStale = now - lastProfileSyncAtRef.current >= 5 * 60 * 1000;
+      syncRef.current?.(null, true, {
+        ordersOnly: true,
+        includeNotifications: true,
+        includeProfile: profileStale,
+        ...(isTech ? { refreshLocation: true } : {}),
+      });
       reconnectSocket(); // socket bị ngắt khi app chạy nền: kết nối lại ngay (không làm gì nếu đang kết nối)
     };
     const onAppStateChange = (nextState) => {
+      appStateRef.current = nextState;
       if (nextState === "active") syncOnResume();
     };
     const sub = AppState.addEventListener("change", onAppStateChange);
 
     const hasWin = typeof window !== "undefined" && typeof window.addEventListener === "function";
     const hasDoc = typeof document !== "undefined" && typeof document.addEventListener === "function";
-    const onFocus = () => syncOnResume();
+    const onFocus = () => {
+      appStateRef.current = "active";
+      syncOnResume();
+    };
     const onVisibility = () => {
+      appStateRef.current = document.visibilityState === "visible" ? "active" : "background";
       if (document.visibilityState === "visible") syncOnResume();
     };
     if (hasWin) window.addEventListener("focus", onFocus);
@@ -2784,20 +2865,24 @@ export function AppProvider({ children }) {
       if (s.auth.role === "tech") {
         pingTechLocation({ force: true, prompt: true });
       }
-      let tickCount = 0;
+      // Hẹn giờ chỉ làm dự phòng:
+      // - App chạy nền (AppState !== 'active'): dừng hẳn.
+      // - Socket đang kết nối: tải lại danh sách đơn mỗi 5 phút (mỗi 5 tick 60s).
+      // - Socket mất kết nối: tải lại danh sách đơn + thông báo mỗi 60 giây.
+      let minuteTick = 0;
       timer = setInterval(() => {
-        tickCount += 1;
-        const hasActive = (stateRef.current?.orders || []).some(
-          (ord) => isActiveOrder(ord) || (ord.status === "cancelled" && (ord.inspectionFee || 0) > 0 && !isPaid(ord)),
-        );
-        if (hasActive || tickCount % 6 === 0) {
-          syncRef.current?.(null, true);
-        }
-        if (hasActive || tickCount % 6 === 0) {
+        if (appStateRef.current !== "active") return;
+        minuteTick += 1;
+        if (isSocketConnected()) {
+          if (minuteTick % 5 === 0) {
+            syncRef.current?.(null, true, { ordersOnly: true });
+          }
+        } else {
+          syncRef.current?.(null, true, { ordersOnly: true, includeNotifications: true });
           reconnectSocket();
         }
         pingTechLocation({ force: false });
-      }, 10000);
+      }, 60 * 1000);
     }
     return () => {
       sub.remove();
@@ -2810,18 +2895,57 @@ export function AppProvider({ children }) {
     if (!s.auth?.id) return undefined;
     initSocket(() => authTokens.get());
 
-    // Một thao tác có thể phát cả request:status lẫn request:updated / notification:new -> gộp thành 1 lần tải lại.
+    // Gom request_id trong 400ms để chỉ tải lại đúng đơn bị đổi, không đồng bộ toàn bộ.
     let syncTimer = null;
     let lastReauth = 0;
-    const syncSoon = () => {
+    const pendingOrderIds = new Set();
+    let needOrderListSync = false;
+    let needNotifSync = false;
+
+    const flushSocketSync = () => {
+      syncTimer = null;
+      const ids = [...pendingOrderIds];
+      pendingOrderIds.clear();
+      const doList = needOrderListSync;
+      const doNotifs = needNotifSync;
+      needOrderListSync = false;
+      needNotifSync = false;
+
+      if (doList) {
+        syncRef.current?.(null, true, { ordersOnly: true, includeNotifications: doNotifs });
+        return;
+      }
+      const now = Date.now();
+      ids.forEach((reqId) => {
+        const lastAt = lastSingleOrderFetchRef.current.get(String(reqId)) || 0;
+        // Bỏ qua nếu đơn này vừa được tải trong vòng 2 giây (chính thao tác ghi vừa xong).
+        if (now - lastAt < 2000) return;
+        refreshOrderByIdRef.current?.(reqId);
+      });
+      if (doNotifs) {
+        syncRef.current?.(null, true, { notificationsOnly: true });
+      }
+    };
+
+    const scheduleSocketSync = ({ requestId = null, list = false, notifs = false } = {}) => {
+      if (requestId != null && requestId !== "") {
+        pendingOrderIds.add(String(requestId));
+      } else if (list) {
+        needOrderListSync = true;
+      }
+      if (notifs) needNotifSync = true;
       clearTimeout(syncTimer);
-      syncTimer = setTimeout(() => syncRef.current?.(null, true), 500);
+      syncTimer = setTimeout(flushSocketSync, 400);
     };
 
     const unsubs = [
       // Thông báo mới cho chính tài khoản này (thợ có việc mới, khách có thợ nhận, báo giá, tiền về...).
       subscribeSocketEvent("notification:new", (n) => {
-        syncSoon();
+        scheduleSocketSync({
+          requestId: n?.request_id ?? null,
+          list: false,
+          notifs: true,
+        });
         const nType = n?.notification_type || n?.type;
         if (n?.title || isAttendanceNotifType(nType))
           uiRef.current?.toast(viNotification(n).title, n?.icon || "🔔");
@@ -2845,8 +2969,20 @@ export function AppProvider({ children }) {
           }
         }
       }),
-      subscribeSocketEvent("request:status", syncSoon),
-      subscribeSocketEvent("request:updated", syncSoon),
+      subscribeSocketEvent("request:status", (ev) => {
+        scheduleSocketSync({
+          requestId: ev?.request_id ?? null,
+          list: ev?.request_id == null,
+        });
+      }),
+      subscribeSocketEvent("request:updated", (ev) => {
+        // Bỏ qua PROCEDURE_STEP_UPDATED ở handler chung: màn chi tiết đơn của khách tự nghe và chỉ gọi 1 GET khi đang mở đúng đơn đó.
+        if (ev?.type === "PROCEDURE_STEP_UPDATED") return;
+        scheduleSocketSync({
+          requestId: ev?.request_id ?? null,
+          list: ev?.request_id == null,
+        });
+      }),
       // Vị trí thợ đang đến (latitude = null: thợ đã tắt chia sẻ).
       subscribeSocketEvent("technician:location", (data) => {
         if (data?.request_id == null) return;
@@ -2886,10 +3022,10 @@ export function AppProvider({ children }) {
         const res = await hrmssApi.getMe().catch(() => null);
         if (res?.ok) reconnectSocket();
       }),
-      // Vừa kết nối lại sau khi mất mạng: tải lại để bù sự kiện bị lỡ (chặn loop reconnect liên tục).
+      // Vừa kết nối lại sau khi mất mạng: tải lại danh sách đơn và thông báo để bù sự kiện bị lỡ.
       subscribeSocketEvent("connection_change", (c) => {
         if (c?.connected && Date.now() - lastSyncAt.current >= 4000) {
-          syncSoon();
+          scheduleSocketSync({ list: true, notifs: true });
         }
       }),
     ];
@@ -2957,12 +3093,135 @@ export function AppProvider({ children }) {
     return () => authTokens.onExpired(null);
   }, []);
 
-  // Thao tác ghi: gọi server trước. Lỗi -> báo (mã lỗi tiếng Việt nếu có) + tải lại dữ liệu thật, trả false.
-  // Thành công -> báo toast + tải lại dữ liệu thật, trả true. Không tự sửa dữ liệu trên máy.
+  // Tải lại đúng 1 đơn theo request_id (dùng cho sự kiện socket & sau thao tác ghi).
+  // Chỉ fallback sang đồng bộ cả danh sách khi đơn chưa có trong state hoặc API trả 404 / JOB_GONE_CODES.
+  const refreshOrderById = async (requestId, { includeBill = true } = {}) => {
+    const acc = stateRef.current?.auth;
+    if (!acc || !requestId || !authTokens.get()) return false;
+    const reqKey = String(requestId);
+    const existing = (stateRef.current?.orders || []).find(
+      (o) => String(o.dbRequestId) === reqKey,
+    );
+    if (!existing) {
+      await syncFromBackend(null, true, { ordersOnly: true });
+      return true;
+    }
+    lastSingleOrderFetchRef.current.set(reqKey, Date.now());
+    const hasValidToken = await ensureAccessToken();
+    if (!hasValidToken || !authTokens.get()) return false;
+
+    if (acc.role === "customer") {
+      const [detRes, billRes] = await Promise.all([
+        hrmssApi.getCustomerRequestDetail(requestId).catch(() => null),
+        includeBill ? hrmssApi.getBill(requestId).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (detRes && !detRes.ok && (Number(detRes.status) === 404 || JOB_GONE_CODES.has(detRes.code))) {
+        await syncFromBackend(null, true, { ordersOnly: true });
+        return true;
+      }
+      if (!detRes?.ok && !billRes?.ok) return false;
+      const rawReq = detRes?.ok && detRes.data
+        ? mergeCustomerRequestDetail(
+            {
+              request_id: existing.dbRequestId,
+              request_code: existing.code,
+              request_status: existing.backendStatus,
+            },
+            detRes.data,
+          )
+        : null;
+      if (rawReq && billRes?.ok && billRes.data?.bill) rawReq.bill = billRes.data;
+      const mapped = rawReq
+        ? mapBackendCustomerRequestToOrder(rawReq, existing.customerPhone || acc.phone || "")
+        : null;
+      if (!mapped) return false;
+      const hydrated = {
+        ...mapped,
+        customerAccountId: acc.id || existing.customerAccountId || null,
+        _detailHydrated: true,
+        detailsBillLoaded: Boolean(billRes?.ok || mapped.bill),
+        detailsTrackingLoaded: false,
+      };
+      setS((p) => {
+        const cur = (p.orders || []).find((o) => String(o.dbRequestId) === reqKey);
+        if (!cur) return p;
+        const [merged] = mergeBackendOrdersWithLocal([cur], [hydrated]);
+        if (!merged) return p;
+        return {
+          ...p,
+          orders: p.orders.map((o) => (String(o.dbRequestId) === reqKey ? merged : o)),
+        };
+      });
+      return true;
+    }
+
+    if (acc.role === "tech") {
+      const aid = existing.dbAssignmentId;
+      if (!aid) {
+        await syncFromBackend(null, true, { ordersOnly: true });
+        return true;
+      }
+      const [detRes, billRes] = await Promise.all([
+        hrmssApi.getTechnicianJobDetail(aid).catch(() => null),
+        includeBill ? hrmssApi.getTechnicianJobBill(aid).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (detRes && !detRes.ok && (Number(detRes.status) === 404 || JOB_GONE_CODES.has(detRes.code))) {
+        await syncFromBackend(null, true, { ordersOnly: true });
+        return true;
+      }
+      if (!detRes?.ok && !billRes?.ok) return false;
+      const jobPayload = detRes?.ok ? (detRes.data?.job || detRes.data) : null;
+      const billData = billRes?.ok && billRes.data?.bill ? billRes.data : null;
+      if (jobPayload) {
+        const mapped = mapBackendTechJobToOrder(jobPayload, {
+          techProfile: stateRef.current?.techProfile,
+          billData,
+        });
+        if (!mapped) return false;
+        setS((p) => {
+          const cur = (p.orders || []).find((o) => String(o.dbRequestId) === reqKey);
+          if (!cur) return p;
+          const [merged] = mergeBackendOrdersWithLocal([cur], [mapped]);
+          if (!merged) return p;
+          return {
+            ...p,
+            orders: p.orders.map((o) => (String(o.dbRequestId) === reqKey ? merged : o)),
+          };
+        });
+        return true;
+      }
+      if (billData) {
+        const billMapped = mapBackendTechJobToOrder(
+          {
+            assignment_id: aid,
+            request: { request_id: existing.dbRequestId, request_code: existing.code, request_status: existing.backendStatus },
+          },
+          { billData },
+        );
+        if (billMapped?.bill) {
+          updateOrder(existing.code, (cur) => ({
+            order: { ...cur, bill: billMapped.bill },
+          }));
+        }
+        return true;
+      }
+    }
+    return false;
+  };
+  refreshOrderByIdRef.current = refreshOrderById;
+
+  // Thao tác ghi: gọi server trước. Lỗi -> báo (mã lỗi tiếng Việt nếu có) + tải lại đúng đơn đó, trả false.
+  // Thành công -> báo toast + cập nhật đúng đơn đó (từ phản hồi hoặc tải 1 đơn), không đồng bộ toàn bộ 2 lần.
   const serverDone = async (
     res,
-    { title = "Không thực hiện được", codes = {}, toast, icon = "✓" } = {},
+    { title = "Không thực hiện được", codes = {}, toast, icon = "✓", requestId = null } = {},
   ) => {
+    const resolvedReqId =
+      requestId ??
+      res?.data?.request?.request_id ??
+      res?.data?.job?.request?.request_id ??
+      res?.data?.request_id ??
+      null;
     if (!res?.ok) {
       // eslint-disable-next-line no-console
       console.warn("[HRMSS Action Error]", {
@@ -2977,11 +3236,17 @@ export function AppProvider({ children }) {
         codes[res?.code] || (res?.status > 0 ? res.message : networkError(res)),
         "⚠️",
       );
-      await syncFromBackend(null, true);
+      if (resolvedReqId) await refreshOrderById(resolvedReqId);
+      else await syncFromBackend(null, true, { ordersOnly: true });
       return false;
     }
     if (toast) ui.toast(toast, icon);
-    await syncFromBackend(null, true);
+    if (resolvedReqId) {
+      lastSingleOrderFetchRef.current.set(String(resolvedReqId), Date.now());
+      await refreshOrderById(resolvedReqId);
+    } else {
+      await syncFromBackend(null, true, { ordersOnly: true });
+    }
     return true;
   };
   // Ghi chẩn đoán của lần đến hiện tại. Gửi lại cùng nội dung (báo giá lỗi rồi bấm gửi lại) thì không ghi thêm bản
@@ -2992,6 +3257,9 @@ export function AppProvider({ children }) {
     pendingForceSyncRef.current = null;
     finishedOrderCache.current.clear();
     lastDiagnosis.current.clear();
+    lastProfileSyncAtRef.current = 0;
+    lastSingleOrderFetchRef.current.clear();
+    procLoadingRef.current.clear();
   };
   const saveDiagnosisOnce = async (
     o,
@@ -3260,15 +3528,84 @@ export function AppProvider({ children }) {
   const a = {
     syncFromBackend,
     syncCatalog: syncPublicCatalog,
-    ensureOrderHydrated: async (code) => {
-      if (!code || s.auth?.role !== "customer" || !authTokens.get()) return false;
-      const o = s.orders.find((x) => x.code === code);
-      if (!o?.dbRequestId || o._detailHydrated) return false;
+    refreshOrderById,
+    // Tải quy trình kỹ thuật của 1 đơn phía khách (GET /customer/requests/:id), chống gọi trùng khi request trước chưa xong.
+    loadCustomerOrderProcedure: async (requestId) => {
+      if (!requestId || stateRef.current?.auth?.role !== "customer" || !authTokens.get()) return false;
+      const key = String(requestId);
+      if (procLoadingRef.current.has(key)) return false;
+      procLoadingRef.current.add(key);
+      try {
+        const res = await hrmssApi.getCustomerRequestDetail(requestId).catch(() => null);
+        if (!res?.ok || !res.data) return false;
+        const reqObj = res.data.request || res.data;
+        const nextProc = reqObj?.procedure !== undefined ? reqObj.procedure : (res.data.procedure ?? null);
+        const procAtts = Array.isArray(reqObj?.procedure_attachments)
+          ? reqObj.procedure_attachments
+          : (Array.isArray(res.data?.procedure_attachments) ? res.data.procedure_attachments : []);
+        const newEv = procAtts.length ? procAtts.map(mapBackendPhotoToEvidence) : [];
+        setS((p) => {
+          const idx = (p.orders || []).findIndex((o) => String(o.dbRequestId) === key);
+          if (idx < 0) return p;
+          const cur = p.orders[idx];
+          const mergedEv = newEv.length
+            ? (() => {
+                const seen = new Set((cur.evidence || []).map((e) => (e.dbAttachmentId != null ? `id:${e.dbAttachmentId}` : `uri:${e.uri}`)));
+                const extra = newEv.filter((e) => {
+                  const ek = e.dbAttachmentId != null ? `id:${e.dbAttachmentId}` : `uri:${e.uri}`;
+                  if (seen.has(ek)) return false;
+                  seen.add(ek);
+                  return true;
+                });
+                return extra.length ? [...(cur.evidence || []), ...extra] : cur.evidence;
+              })()
+            : cur.evidence;
+          const nextOrders = [...p.orders];
+          nextOrders[idx] = {
+            ...cur,
+            procedure: nextProc,
+            ...(mergedEv !== cur.evidence ? { evidence: mergedEv } : {}),
+          };
+          return { ...p, orders: nextOrders };
+        });
+        return true;
+      } finally {
+        procLoadingRef.current.delete(key);
+      }
+    },
+    // Tải hoá đơn của 1 việc phía thợ khi mở chi tiết việc hoặc khi trạng thái đổi.
+    loadTechnicianJobDetails: async (code) => {
+      if (!code || stateRef.current?.auth?.role !== "tech" || !authTokens.get()) return false;
+      const o = (stateRef.current?.orders || []).find((x) => x.code === code);
+      if (!o?.dbAssignmentId) return false;
+      const billRes = await hrmssApi.getTechnicianJobBill(o.dbAssignmentId).catch(() => null);
+      if (!billRes?.ok || !billRes.data?.bill) return false;
+      const mapped = mapBackendTechJobToOrder(
+        {
+          assignment_id: o.dbAssignmentId,
+          request: {
+            request_id: o.dbRequestId,
+            request_code: o.code,
+            request_status: o.backendStatus,
+          },
+        },
+        { billData: billRes.data },
+      );
+      if (!mapped?.bill) return false;
+      updateOrder(code, (cur) => ({
+        order: { ...cur, bill: mapped.bill },
+      }));
+      return true;
+    },
+    ensureOrderHydrated: async (code, { force = false } = {}) => {
+      if (!code || stateRef.current?.auth?.role !== "customer" || !authTokens.get()) return false;
+      const o = (stateRef.current?.orders || []).find((x) => x.code === code);
+      if (!o?.dbRequestId || (!force && o._detailHydrated)) return false;
       const seqBefore = syncSeqRef.current;
       const [detRes, photoRes, billRes] = await Promise.all([
         hrmssApi.getCustomerRequestDetail(o.dbRequestId).catch(() => null),
         hrmssApi.listRequestPhotos(o.dbRequestId).catch(() => null),
-        o.bill ? Promise.resolve(null) : hrmssApi.getBill(o.dbRequestId).catch(() => null),
+        (!force && o.bill) ? Promise.resolve(null) : hrmssApi.getBill(o.dbRequestId).catch(() => null),
       ]);
       if (!detRes?.ok && !photoRes?.ok && !billRes?.ok) return false;
       if (syncSeqRef.current !== seqBefore) return false;
@@ -3797,6 +4134,7 @@ export function AppProvider({ children }) {
         }
         const msg = {
           VOUCHER_NOT_APPLICABLE: "Mã giảm giá không dùng được cho đơn này.",
+          VOUCHER_NOT_STARTED: "Mã chưa đến thời gian áp dụng.",
           VOUCHER_EXPIRED: "Mã giảm giá đã hết hạn.",
           VOUCHER_NOT_AVAILABLE: "Mã giảm giá đã hết lượt dùng.",
           VOUCHER_NOT_FOUND: "Mã giảm giá không tồn tại.",
@@ -3871,7 +4209,7 @@ export function AppProvider({ children }) {
           ? p.cart.filter((c) => !orderedItems.some((it) => it.id === c.id))
           : p.cart,
       }));
-      syncFromBackend(null, true);
+      syncFromBackend(null, true, { includeProfile: true });
       return dbReq.request_code;
     },
 
@@ -3950,6 +4288,8 @@ export function AppProvider({ children }) {
               "Tài khoản đang tạm ngưng nhận việc. Liên hệ điều phối để mở lại.",
             REQUEST_NOT_AVAILABLE:
               "Việc đã có thợ khác nhận hoặc đã hết hạn. Việc đã được gỡ khỏi danh sách.",
+            REQUEST_NOT_FOUND:
+              "Đơn hàng không tồn tại hoặc đã bị gỡ khỏi danh sách.",
             REQUEST_DECLINED:
               "Đơn này bạn đã từ chối hoặc trả trước đó nên không thể nhận lại.",
             TIME_CONFLICT:
@@ -4238,7 +4578,8 @@ export function AppProvider({ children }) {
             (res.status > 0 ? res.message : networkError(res)),
           "⚠️",
         );
-        syncFromBackend(null, true);
+        if (o.dbRequestId) refreshOrderById(o.dbRequestId);
+        else syncFromBackend(null, true, { ordersOnly: true });
         return false;
       }
       const now = Date.now();
@@ -4262,7 +4603,8 @@ export function AppProvider({ children }) {
         });
       }
       ui.toast("Đã báo khách: đang di chuyển", "🛵");
-      await syncFromBackend(null, true);
+      if (o.dbRequestId) await refreshOrderById(o.dbRequestId, { includeBill: false });
+      else await syncFromBackend(null, true, { ordersOnly: true });
       return true;
     },
     // Đang đến: thợ gửi vị trí GPS thật lên server; khách đọc vị trí thật từ GET /customer/requests/:id/tracking.
@@ -4301,6 +4643,8 @@ export function AppProvider({ children }) {
         return;
       }
       if (!o.dbRequestId) return;
+      // Khi socket đang kết nối, vị trí thợ đã được đẩy realtime qua sự kiện technician:location -> không poll GET /tracking mỗi 30s.
+      if (isSocketConnected() && o.tracking) return;
       const res = await hrmssApi.getRequestTracking(o.dbRequestId);
       if (!res.ok) return;
       const loc = res.data?.location;
@@ -4339,7 +4683,7 @@ export function AppProvider({ children }) {
               },
         },
       }));
-      if (res.data?.journey?.arrived_at) syncFromBackend(null, true);
+      if (res.data?.journey?.arrived_at) refreshOrderById(o.dbRequestId, { includeBill: false });
     },
     // Check-in: PATCH /technician/jobs/:id/arrive với GPS. Không giả tọa độ địa chỉ khách khi quá xa.
     arrive: async (code, checkIn = null) => {
@@ -4394,7 +4738,8 @@ export function AppProvider({ children }) {
           msg || (res.status > 0 ? res.message : networkError(res)),
           "📍",
         );
-        syncFromBackend(null, true);
+        if (o.dbRequestId) refreshOrderById(o.dbRequestId, { includeBill: false });
+        else syncFromBackend(null, true, { ordersOnly: true });
         return false;
       }
       const lateness = res.data?.lateness || {};
@@ -4423,7 +4768,7 @@ export function AppProvider({ children }) {
             checkIn: checkInPayload,
           },
         }));
-        syncFromBackend(null, true);
+        if (o.dbRequestId) refreshOrderById(o.dbRequestId, { includeBill: false });
         ui.toast("Đã xác nhận đến nơi · Chờ thợ chính tới", "📍");
         return true;
       }
@@ -4450,7 +4795,7 @@ export function AppProvider({ children }) {
           },
         }),
       }));
-      syncFromBackend(null, true);
+      if (o.dbRequestId) refreshOrderById(o.dbRequestId, { includeBill: false });
       if (lateness.tier && lateness.tier !== "ok") {
         ui.alert(
           `Đến nơi muộn ${lateness.minutes_late} phút`,
@@ -4896,6 +5241,12 @@ export function AppProvider({ children }) {
           order: { ...ord, customerHasApp: false },
         }));
       }
+      const dupQuoteCode =
+        qRes?.code === "QUOTATION_DUPLICATE"
+          ? (typeof qRes.errors?.[0] === "string"
+              ? qRes.errors[0]
+              : qRes.errors?.[0]?.message || "")
+          : "";
       return serverDone(qRes, {
         title: "Không gửi được báo giá",
         codes: {
@@ -4905,6 +5256,9 @@ export function AppProvider({ children }) {
             "Đang có báo giá chờ khách duyệt. Nhắc khách duyệt hoặc chờ khách yêu cầu báo giá lại.",
           QUOTATION_DUPLICATES_BOOKED_SERVICE:
             "Báo giá phát sinh chỉ ghi phần làm thêm, không ghi lại dịch vụ khách đã đặt.",
+          QUOTATION_DUPLICATE: dupQuoteCode
+            ? `Báo giá này giống báo giá khách đã duyệt (mã ${dupQuoteCode})`
+            : "Báo giá này giống báo giá khách đã duyệt.",
           QUOTATION_ALREADY_APPROVED:
             "Khách đã đồng ý báo giá. Hãy xuất phát đến nhà khách.",
           INVALID_VISIT_STATE: "Việc chưa ở bước báo giá.",
@@ -4913,6 +5267,7 @@ export function AppProvider({ children }) {
         },
         toast: "Đã gửi báo giá cho khách",
         icon: "🧾",
+        requestId: o.dbRequestId,
       });
     },
     approveQuotationOnSite: async (code, { photoUris = [], note = "" } = {}) => {
@@ -4967,13 +5322,14 @@ export function AppProvider({ children }) {
             order: { ...ord, customerHasApp: true },
           }));
           ui.alert("Khách dùng ứng dụng", "Khách dùng app, nhờ khách duyệt trên app.", "📱");
-          await syncFromBackend(null, true);
+          if (o.dbRequestId) await refreshOrderById(o.dbRequestId);
           return { ok: false, code: "CUSTOMER_HAS_APP" };
         }
         const msg = {
           INVALID_VISIT_STATE:
             "Chưa xác nhận đến nơi hoặc đơn không còn ở bước chờ duyệt báo giá. Đang làm mới việc.",
           QUOTATION_NOT_FOUND: "Chưa gửi báo giá. Vui lòng gửi báo giá trước.",
+          NO_PENDING_QUOTATION: "Báo giá đã được xử lý, đang tải lại việc.",
           INVALID_PHOTO: "Ảnh không thuộc công việc này. Vui lòng chụp và tải lại.",
           VALIDATION_ERROR:
             res.message || "Vui lòng chụp 1–5 ảnh báo giá có chữ ký (ghi chú tối đa 500 ký tự).",
@@ -4984,11 +5340,11 @@ export function AppProvider({ children }) {
           msg || (res.status > 0 ? res.message : networkError(res)),
           "⚠️",
         );
-        await syncFromBackend(null, true);
+        if (o.dbRequestId) await refreshOrderById(o.dbRequestId);
         return { ok: false, code: res.code };
       }
       ui.toast("Khách đã đồng ý báo giá tại chỗ", "✅");
-      await syncFromBackend(null, true);
+      if (o.dbRequestId) await refreshOrderById(o.dbRequestId);
       return { ok: true };
     },
     // Bước 2: Khi kết thúc sửa chữa, thợ nhập lại giá thực tế vật tư mua ngoài + ảnh biên lai để khách nghiệm thu.
@@ -5232,7 +5588,7 @@ export function AppProvider({ children }) {
         if (positiveEntries.length === 0) {
           await applyZeroDepositFinalization(zeroDeltaEntries);
           ui.toast("Giá thực tế khớp tiền tạm tính ban đầu (0đ phát sinh thêm)", "✅");
-          await syncFromBackend(null, true);
+          if (o.dbRequestId) await refreshOrderById(o.dbRequestId);
           return true;
         }
         const retryRes = await hrmssApi.submitQuotation(o.dbAssignmentId, {
@@ -5245,11 +5601,20 @@ export function AppProvider({ children }) {
         }
       }
       if (!qRes.ok) {
+        const dupQuoteCode =
+          qRes?.code === "QUOTATION_DUPLICATE"
+            ? (typeof qRes.errors?.[0] === "string"
+                ? qRes.errors[0]
+                : qRes.errors?.[0]?.message || "")
+            : "";
         return serverDone(qRes, {
           title: "Không gửi được giá cuối",
           codes: {
             QUOTATION_PENDING:
               "Đang có báo giá chờ khách nghiệm thu. Nhắc khách xác nhận hoặc chờ khách phản hồi.",
+            QUOTATION_DUPLICATE: dupQuoteCode
+              ? `Báo giá này giống báo giá khách đã duyệt (mã ${dupQuoteCode})`
+              : "Báo giá này giống báo giá khách đã duyệt.",
             INVALID_VISIT_STATE: "Việc chưa ở trạng thái cho phép gửi hoá đơn chi phí cuối.",
             JOB_NOT_ACTIVE:
               "Việc không còn được giao cho bạn.",
@@ -5257,6 +5622,7 @@ export function AppProvider({ children }) {
               qRes.message || "Giá chốt chưa hợp lệ (kiểm tra lại số lượng/đơn giá hoặc chênh lệch phải lớn hơn 0đ).",
             INVALID_PRICE: "Đơn giá vật tư chưa hợp lệ.",
           },
+          requestId: o.dbRequestId,
         });
       }
 
@@ -5349,7 +5715,8 @@ export function AppProvider({ children }) {
 
       if (!failedReceipts.length)
         ui.toast("Đã gửi chi phí vật tư cuối cùng · Chờ khách xác nhận hoá đơn", "🧾");
-      syncFromBackend(null, true);
+      if (o.dbRequestId) refreshOrderById(o.dbRequestId);
+      else syncFromBackend(null, true, { ordersOnly: true });
       return true;
     },
     // Tại nhà khách, không có phát sinh: chỉ ghi chẩn đoán (needs_quotation = false) rồi sửa theo dịch vụ đã đặt.
@@ -5433,6 +5800,7 @@ export function AppProvider({ children }) {
       return serverDone(res, {
         title: "Không gửi được",
         codes: {
+          NO_PENDING_QUOTATION: "Báo giá đã được xử lý, đang tải lại đơn.",
           QUOTATION_NOT_FOUND: "Báo giá này không còn chờ duyệt.",
           INVALID_REQUEST_STATE: "Đơn không còn ở bước duyệt báo giá.",
         },
@@ -5442,6 +5810,7 @@ export function AppProvider({ children }) {
             ? "Đã gửi yêu cầu báo giá lại cho thợ"
             : "Đã từ chối báo giá",
         icon: approve ? "✅" : "🔄",
+        requestId: o.dbRequestId,
       });
     },
 
@@ -6509,7 +6878,7 @@ export function AppProvider({ children }) {
         };
       });
       ui.toast("Đã huỷ đơn hàng");
-      syncFromBackend(null, true);
+      syncFromBackend(null, true, { includeProfile: true });
       return true;
     },
     // Đánh giá: POST /customer/requests/:id/review. Điểm thưởng, điểm TB của thợ do server tính; app tải lại.
@@ -6530,7 +6899,7 @@ export function AppProvider({ children }) {
           order: { ...x, rating: { stars, text } },
         }));
       }
-      return serverDone(res, {
+      const ok = await serverDone(res, {
         title: "Không gửi được đánh giá",
         codes: {
           REVIEW_ALREADY_EXISTS: "Bạn đã đánh giá đơn này.",
@@ -6538,7 +6907,12 @@ export function AppProvider({ children }) {
         },
         toast: "Cảm ơn bạn đã đánh giá!",
         icon: "⭐",
+        requestId: o.dbRequestId,
       });
+      if (ok) {
+        syncFromBackend(null, true, { includeProfile: true });
+      }
+      return ok;
     },
     // Yêu cầu bảo hành: backend tạo đơn bảo hành (WARRANTY_PENDING), văn phòng thẩm định trên web.
     // Trả mã đơn bảo hành mới (để mở màn đơn), lỗi thì báo và trả null.
@@ -6645,9 +7019,7 @@ export function AppProvider({ children }) {
       }
       if (!res.ok) {
         const msg = {
-          WARRANTY_NOT_STARTED: o.status === "done"
-            ? "Bảo hành sẽ chính thức bắt đầu từ ngày mai."
-            : "Bảo hành chỉ bắt đầu khi đơn đã hoàn thành.",
+          WARRANTY_NOT_STARTED: "Thời hạn bảo hành chưa bắt đầu (chỉ áp dụng khi đơn đã nghiệm thu đạt).",
           WARRANTY_EXPIRED: "Đơn đã hết thời hạn bảo hành.",
           WARRANTY_FINAL_DAY_CUTOFF: "Hôm nay là ngày cuối bảo hành và đã quá ca tiếp nhận của thợ (sau 18h00).",
           WARRANTY_MUST_BE_TODAY: "Ngày cuối bảo hành chỉ được chọn lịch trong ngày hôm nay.",
@@ -6764,7 +7136,7 @@ export function AppProvider({ children }) {
           : p.myVouchers,
       }));
       ui.toast(v ? `Đã nhận mã giảm giá ${v.code}` : "Đổi điểm thành công", "🎁");
-      syncFromBackend(null, true);
+      syncFromBackend(null, true, { includeProfile: true });
       return true;
     },
 
@@ -6849,6 +7221,7 @@ export function AppProvider({ children }) {
       const res = await hrmssApi.deleteMyAccount(password);
       if (!res.ok) {
         const msg = {
+          INVALID_PASSWORD: "Mật khẩu không đúng.",
           UNAUTHENTICATED: "Mật khẩu không đúng.",
           HAS_OPEN_REQUESTS:
             "Bạn còn đơn đang xử lý. Hoàn thành hoặc huỷ các đơn đó trước khi xoá tài khoản.",
@@ -6983,7 +7356,7 @@ export function AppProvider({ children }) {
       .filter((o) => {
         if (o.status !== "pending") return false;
         if (declinedFor(s, myCode).includes(o.code)) return false;
-        if (isOfferExpired(o, nowTick)) return false; // quá hạn tiếp nhận -> không hiện cho thợ
+        if (isOfferExpired(o, Date.now())) return false; // quá hạn tiếp nhận -> không hiện cho thợ
         return true;
       })
       .sort((a, b) => {
@@ -7009,7 +7382,7 @@ export function AppProvider({ children }) {
         isActiveOrder(o),
     ),
     declinedCodes: declinedFor(s, myCode),
-  }), [address, s, visibleCustomerOrders, myCode, meTech, nowTick]);
+  }), [address, s, visibleCustomerOrders, myCode, meTech]);
 
   const value = useMemo(() => ({
     s: viewS,

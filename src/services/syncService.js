@@ -1792,9 +1792,19 @@ export const mergeBackendOrdersWithLocal = (localOrders = [], remoteOrders = [])
           : ro.externalPriceState;
       const cashClaimBaseBill = ro.bill || lo.bill;
       const cashClaimAmount = Math.max(0, Number(cashClaimBaseBill?.remainingAmount ?? cashClaimBaseBill?.amountDue ?? 0));
+      const backendStatusChanged = Boolean(
+        ro.backendStatus && lo.backendStatus && ro.backendStatus !== lo.backendStatus,
+      );
       byKey.set(matchKey, {
         ...lo,
         ...ro,
+        ...(backendStatusChanged
+          ? {
+              _detailHydrated: Boolean(ro._detailHydrated),
+              detailsBillLoaded: Boolean(ro.detailsBillLoaded),
+              detailsTrackingLoaded: false,
+            }
+          : {}),
         code: ro.code || lo.code,
         assignmentRole: ro.assignmentRole ?? lo.assignmentRole ?? 'LEAD',
         supportCategoryIds: Array.isArray(ro.supportCategoryIds) ? ro.supportCategoryIds : (lo.supportCategoryIds || []),

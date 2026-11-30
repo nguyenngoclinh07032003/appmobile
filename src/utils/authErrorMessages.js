@@ -1,9 +1,13 @@
 import { toVietnamese } from './viText.js';
 
 const CODE_MESSAGES = {
+  UNAUTHENTICATED: 'Sai tên đăng nhập hoặc mật khẩu.',
+  ACCOUNT_LOCKED: 'Tài khoản đã bị khóa, vui lòng liên hệ quản trị viên.',
+  ACCOUNT_INACTIVE: 'Tài khoản đã ngừng hoạt động, vui lòng liên hệ quản trị viên.',
   INVALID_CREDENTIALS: 'Thư điện tử/tên đăng nhập hoặc mật khẩu không chính xác.',
   INVALID_LOGIN: 'Thư điện tử/tên đăng nhập hoặc mật khẩu không chính xác.',
-  INVALID_PASSWORD: 'Mật khẩu không chính xác.',
+  INVALID_CURRENT_PASSWORD: 'Mật khẩu hiện tại không đúng.',
+  INVALID_PASSWORD: 'Mật khẩu không đúng.',
   USER_NOT_FOUND: 'Không tìm thấy tài khoản. Vui lòng kiểm tra lại thông tin đăng nhập.',
   ACCOUNT_NOT_FOUND: 'Không tìm thấy tài khoản. Vui lòng kiểm tra lại thông tin đăng nhập.',
   USERNAME_EXISTS: 'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.',
