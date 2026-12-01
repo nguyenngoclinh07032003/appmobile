@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { C, R, shadow } from '../../theme';
 import { formatVND } from '../../constants/data';
 import { useApp } from '../../context';
 import { hrmssApi } from '../../services/api';
 import { subscribeSocketEvent } from '../../services/socketService';
-import { getCheckInLocation } from '../../utils/geo';
+import { describeLocationFailure, getLocationDetailed } from '../../utils/geo';
 import { toVietnamese } from '../../utils/viText';
 import {
   buildAttendanceNotifSignature,
@@ -221,13 +221,25 @@ export function TechAttendanceScreen() {
     if (!shift || locatingShiftId != null || submittingRef.current) return;
     setLocatingShiftId(shift.technicianShiftId);
     try {
-      const loc = await getCheckInLocation();
+      // Vào ca chỉ ghi lại vị trí để quản lý xem khi duyệt (thợ không bị chặn theo khoảng cách), nên chấp nhận vị trí
+      // ~300 m và vị trí gần nhất trong 10 phút; chờ tối đa 20 giây vì GPS điện thoại trong nhà bắt chậm hơn laptop.
+      const { loc, reason } = await getLocationDetailed({
+        timeoutMs: 20000,
+        goodAccuracyM: 300,
+        settleMs: 3000,
+        lastKnownMaxAgeMs: 10 * 60 * 1000,
+        lastKnownAccuracyM: 1000,
+      });
       if (!loc) {
-        u.alert(
-          'Chưa lấy được vị trí',
-          'Không lấy được vị trí. Bật định vị và cấp quyền vị trí cho ứng dụng rồi thử lại.',
-          'map-pin',
-        );
+        const info = describeLocationFailure(reason, {
+          platformOS: Platform.OS,
+          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        });
+        if (info.openSettings && Platform.OS !== 'web') {
+          u.confirm(info.title, info.message, () => { Linking.openSettings().catch(() => {}); }, 'Mở cài đặt');
+        } else {
+          u.alert(info.title, info.message, 'map-pin');
+        }
         return;
       }
       setConfirmShift(shift);
@@ -431,13 +443,20 @@ export function TechAttendanceScreen() {
                     ) : null}
                   </View>
                 ) : (
-                  <Btn
-                    title={isLocatingThis ? 'Đang lấy vị trí định vị…' : 'Vào ca'}
-                    icon="map-pin"
-                    style={{ marginTop: 14 }}
-                    disabled={locatingShiftId != null || submitting}
-                    onPress={() => handleStartCheckIn(item)}
-                  />
+                  <>
+                    <Btn
+                      title={isLocatingThis ? 'Đang lấy vị trí định vị…' : 'Vào ca'}
+                      icon="map-pin"
+                      style={{ marginTop: 14 }}
+                      disabled={locatingShiftId != null || submitting}
+                      onPress={() => handleStartCheckIn(item)}
+                    />
+                    {isLocatingThis ? (
+                      <Text style={[ui.meta, { marginTop: 8 }]}>
+                        Đang dò GPS, có thể mất tới 20 giây. Giữ màn hình mở và bấm "Cho phép" nếu được hỏi quyền vị trí.
+                      </Text>
+                    ) : null}
+                  </>
                 )}
               </Card>
             );

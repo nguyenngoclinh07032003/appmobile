@@ -647,8 +647,17 @@ export const extractOrderWarranty = (req, mappedItems = []) => {
   );
   const rawDays = req?.warranty_days ?? req?.warrantyDays ?? w?.warranty_days ?? w?.days;
   const parsedSrvDays = parseWarrantyDays(rawDays);
+  const explicitNullWarranty = Boolean(
+    req &&
+    Object.prototype.hasOwnProperty.call(req, 'warranty') &&
+    req.warranty === null &&
+    !warrantyStartAt &&
+    !warrantyEndAt,
+  );
   let warrantyDays = null;
-  if (typeof parsedSrvDays === 'number' && parsedSrvDays > 0) {
+  if (explicitNullWarranty) {
+    warrantyDays = 0;
+  } else if (typeof parsedSrvDays === 'number' && parsedSrvDays > 0) {
     warrantyDays = parsedSrvDays;
   } else if (parsedSrvDays === 0) {
     warrantyDays = 0;
@@ -782,9 +791,13 @@ export const mergeCustomerRequestDetail = (rawReq, detailData) => {
     technician: detReq.technician || detailData.technician || rawReq.technician,
     support_technicians: detReq.support_technicians ?? detailData.support_technicians ?? rawReq.support_technicians,
     journey: rawReq.journey || detReq.journey || detailData.journey,
-    ...(detReq.warranty || detailData.warranty || rawReq.warranty
-      ? { warranty: detReq.warranty || detailData.warranty || rawReq.warranty }
-      : {}),
+    ...(Object.prototype.hasOwnProperty.call(detReq, 'warranty')
+      ? { warranty: detReq.warranty }
+      : Object.prototype.hasOwnProperty.call(detailData, 'warranty')
+        ? { warranty: detailData.warranty }
+        : Object.prototype.hasOwnProperty.call(rawReq, 'warranty')
+          ? { warranty: rawReq.warranty }
+          : {}),
     ...((detReq.warranty_days ?? detailData.warranty_days ?? rawReq.warranty_days) !== undefined
       ? { warranty_days: detReq.warranty_days ?? detailData.warranty_days ?? rawReq.warranty_days }
       : {}),
@@ -1879,9 +1892,9 @@ export const mergeBackendOrdersWithLocal = (localOrders = [], remoteOrders = [])
             } : null),
         followUpRequested: ro.followUpRequested != null ? ro.followUpRequested : lo.followUpRequested,
         followUpReason: ro.followUpReason || lo.followUpReason || '',
-        warrantyStartAt: ro.warrantyStartAt ?? lo.warrantyStartAt ?? null,
-        warrantyEndAt: ro.warrantyEndAt ?? lo.warrantyEndAt ?? null,
-        warrantyDays: ro.warrantyDays != null ? ro.warrantyDays : lo.warrantyDays,
+        warrantyStartAt: ro._detailHydrated ? (ro.warrantyStartAt ?? null) : (ro.warrantyStartAt ?? lo.warrantyStartAt ?? null),
+        warrantyEndAt: ro._detailHydrated ? (ro.warrantyEndAt ?? null) : (ro.warrantyEndAt ?? lo.warrantyEndAt ?? null),
+        warrantyDays: ro._detailHydrated ? (ro.warrantyDays ?? null) : (ro.warrantyDays != null ? ro.warrantyDays : lo.warrantyDays),
         serverWarrantyEligibility:
           ro.serverWarrantyEligibility ||
           (ro.status === lo.status && sameWarrantyEnd && cachedEligFresh

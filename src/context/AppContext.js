@@ -610,7 +610,7 @@ export const warrantyInfo = (o, orders = [], lifetimePoints = 0) => {
   } else if (allItemsExplicitlyNoWarranty && !o?.warrantyEndAt) {
     totalDays = 0;
   } else {
-    totalDays = tierOf(lifetimePoints || 0).cur.warrantyDays || 60;
+    totalDays = 0;
   }
 
   if (o.status === "cancelled")
@@ -635,7 +635,7 @@ export const warrantyInfo = (o, orders = [], lifetimePoints = 0) => {
     const openSched =
       totalDays > 0
         ? analyzeWarrantyEligibility({
-            completedAt: o.doneAt || o.warrantyStartAt,
+            completedAt: o.warrantyStartAt || o.doneAt,
             warrantyDays: totalDays,
             serverNow: Date.now(),
             warrantyEndAt: o.warrantyEndAt || null,
@@ -652,13 +652,23 @@ export const warrantyInfo = (o, orders = [], lifetimePoints = 0) => {
       text: `Đã có yêu cầu bảo hành ${open.code} đang xử lý.`,
     };
   }
+  if (o.status !== "done" && !explicitZero && !allItemsExplicitlyNoWarranty) {
+    return {
+      ok: false,
+      pending: true,
+      totalDays,
+      text: totalDays > 0
+        ? `Bảo hành ${totalDays} ngày sẽ bắt đầu khi đơn hoàn thành.`
+        : "Thông tin bảo hành sẽ hiển thị khi đơn hoàn thành.",
+    };
+  }
   if (totalDays === 0) {
     return applyServerWarrantyEligibility(
       {
         ok: false,
         totalDays: 0,
         noWarranty: true,
-        text: "Dịch vụ này không áp dụng bảo hành.",
+        text: `Đơn này không có bảo hành dịch vụ. Trong 72 giờ sau khi hoàn thành, gọi hotline ${HOTLINE} để được làm lại miễn phí.`,
       },
       o?.serverWarrantyEligibility,
       fmtDate,
@@ -695,7 +705,7 @@ export const warrantyInfo = (o, orders = [], lifetimePoints = 0) => {
     };
 
   const schedule = analyzeWarrantyEligibility({
-    completedAt: o.doneAt || o.warrantyStartAt,
+    completedAt: o.warrantyStartAt || o.doneAt,
     warrantyDays: totalDays,
     serverNow: Date.now(),
     warrantyEndAt: o.warrantyEndAt || null,
@@ -3696,9 +3706,9 @@ export function AppProvider({ children }) {
             ...(detRes?.ok && remapped?.comboDiscount != null ? { comboDiscount: remapped.comboDiscount } : {}),
             ...(detRes?.ok && remapped?.comboLabel ? { comboLabel: remapped.comboLabel } : {}),
             ...(detRes?.ok && remapped?.voucherDiscount != null ? { voucherDiscount: remapped.voucherDiscount } : {}),
-            ...(detRes?.ok && remapped?.warrantyDays !== undefined ? { warrantyDays: remapped.warrantyDays } : {}),
-            ...(detRes?.ok && remapped?.warrantyStartAt != null ? { warrantyStartAt: remapped.warrantyStartAt } : {}),
-            ...(detRes?.ok && remapped?.warrantyEndAt != null ? { warrantyEndAt: remapped.warrantyEndAt } : {}),
+            ...(detRes?.ok && remapped ? { warrantyDays: remapped.warrantyDays ?? null } : {}),
+            ...(detRes?.ok && remapped ? { warrantyStartAt: remapped.warrantyStartAt ?? null } : {}),
+            ...(detRes?.ok && remapped ? { warrantyEndAt: remapped.warrantyEndAt ?? null } : {}),
             ...(detRes?.ok && remapped?.warrantyCertificateCode ? { warrantyCertificateCode: remapped.warrantyCertificateCode } : {}),
             ...(detRes?.ok && remapped?.rating ? { rating: remapped.rating } : {}),
             ...(detRes?.ok && remapped?.checkIn ? { checkIn: remapped.checkIn } : {}),
@@ -3942,10 +3952,12 @@ export function AppProvider({ children }) {
           user: {
             ...p.user,
             name: p.user.name || saved.name,
-            phone: p.user.phone || saved.phone,
           },
         };
       });
+      if (!stateRef.current?.auth?.phone && !stateRef.current?.user?.phone) {
+        syncFromBackend(null, true, { includeProfile: true });
+      }
       ui.toast("Đã lưu địa chỉ", "📍");
       return { ok: true, id: saved.id };
     },
@@ -4098,7 +4110,8 @@ export function AppProvider({ children }) {
         if (
           Number(res.status) === 400 &&
           errFields.some((e) => String(e?.field || "") === "preferred_time") &&
-          res.code !== "NON_WORKING_DAY"
+          res.code !== "NON_WORKING_DAY" &&
+          res.code !== "OUTSIDE_BOOKING_WINDOW"
         ) {
           ui.alert(
             "Khung giờ đã qua",
@@ -6147,7 +6160,6 @@ export function AppProvider({ children }) {
         codes: {
           CANNOT_EDIT: "Chỉ sửa được khi đơn còn chờ thợ.",
           EDIT_TOO_LATE: "Đã quá thời gian được sửa đơn.",
-          NON_WORKING_DAY: "Hệ thống nghỉ Chủ nhật và ngày lễ. Vui lòng chọn ngày làm việc khác.",
         },
         toast: "Đã cập nhật yêu cầu",
         icon: "✏️",
@@ -6167,7 +6179,7 @@ export function AppProvider({ children }) {
         return {
           ok: false,
           error:
-            res.code === "INVALID_CURRENT_PASSWORD" || res.status === 401
+            res.code === "INVALID_CURRENT_PASSWORD"
               ? "Mật khẩu hiện tại không đúng."
               : res.message || "Không đổi được mật khẩu.",
         };
@@ -7004,6 +7016,7 @@ export function AppProvider({ children }) {
       const firstError = res;
       const canFallbackLegacy =
         !res.ok &&
+        res.code !== "REQUEST_NOT_FOUND" &&
         typeof payload === "object" &&
         payload &&
         (Number(res.status) === 404 ||
@@ -7019,6 +7032,7 @@ export function AppProvider({ children }) {
       }
       if (!res.ok) {
         const msg = {
+          NO_WARRANTY: `Đơn này không có bảo hành dịch vụ. Trong 72 giờ sau khi hoàn thành, gọi hotline ${HOTLINE} để được làm lại miễn phí.`,
           WARRANTY_NOT_STARTED: "Thời hạn bảo hành chưa bắt đầu (chỉ áp dụng khi đơn đã nghiệm thu đạt).",
           WARRANTY_EXPIRED: "Đơn đã hết thời hạn bảo hành.",
           WARRANTY_FINAL_DAY_CUTOFF: "Hôm nay là ngày cuối bảo hành và đã quá ca tiếp nhận của thợ (sau 18h00).",
@@ -7071,14 +7085,15 @@ export function AppProvider({ children }) {
       const res = await hrmssApi.getWarrantyEligibility(o.dbRequestId).catch(() => null);
       if (!res) return null;
       if (!res.ok) {
-        if ([404, 405, 501].includes(Number(res.status))) {
+        if ([404, 405, 501].includes(Number(res.status)) && res.code !== "REQUEST_NOT_FOUND") {
           warrantyEligibilitySupportedRef.current = false;
         }
         return null;
       }
       if (res.data && typeof res.data === "object") {
         const eligData = { ...res.data, fetchedAt: Date.now() };
-        const srvDays = parseWarrantyDays(res.data.warranty_days ?? res.data.warrantyDays);
+        const isNoWarranty = String(res.data.reason_code || res.data.reasonCode || "").toUpperCase() === "NO_WARRANTY";
+        const srvDays = isNoWarranty ? 0 : parseWarrantyDays(res.data.warranty_days ?? res.data.warrantyDays);
         const startYmdStr = normalizeWarrantyEndYmd(
           res.data.warranty_start_date ?? res.data.warrantyStartDate,
         );
@@ -7094,8 +7109,12 @@ export function AppProvider({ children }) {
                   ...ord,
                   serverWarrantyEligibility: eligData,
                   ...(typeof srvDays === "number" ? { warrantyDays: srvDays } : {}),
-                  ...(srvStartMs && Number.isFinite(srvStartMs) ? { warrantyStartAt: srvStartMs } : {}),
-                  ...(srvEndMs && Number.isFinite(srvEndMs) ? { warrantyEndAt: srvEndMs } : {}),
+                  ...(isNoWarranty
+                    ? { warrantyStartAt: null, warrantyEndAt: null }
+                    : {
+                        ...(srvStartMs && Number.isFinite(srvStartMs) ? { warrantyStartAt: srvStartMs } : {}),
+                        ...(srvEndMs && Number.isFinite(srvEndMs) ? { warrantyEndAt: srvEndMs } : {}),
+                      }),
                 }
               : ord,
           ),
@@ -7222,7 +7241,6 @@ export function AppProvider({ children }) {
       if (!res.ok) {
         const msg = {
           INVALID_PASSWORD: "Mật khẩu không đúng.",
-          UNAUTHENTICATED: "Mật khẩu không đúng.",
           HAS_OPEN_REQUESTS:
             "Bạn còn đơn đang xử lý. Hoàn thành hoặc huỷ các đơn đó trước khi xoá tài khoản.",
         }[res.code];

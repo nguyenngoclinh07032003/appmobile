@@ -226,10 +226,6 @@ export async function apiRequest(endpoint, options = {}) {
     path.startsWith('/auth/register') ||
     path.startsWith('/auth/forgot-password') ||
     path.startsWith('/auth/reset-password');
-  // Đổi mật khẩu / xoá tài khoản có thể trả 401 khi sai mật khẩu hiện tại → không tự refresh/retry/đá đăng xuất.
-  const isCredentialMutation =
-    path.startsWith('/auth/change-password') ||
-    (path === '/auth/me' && String(options.method || 'GET').toUpperCase() === 'DELETE');
   const isPublicEndpoint =
     path === '/' ||
     path.startsWith('/service-categories') ||
@@ -312,7 +308,7 @@ export async function apiRequest(endpoint, options = {}) {
 
   const usedToken = authTokens.get();
   const res = await rawRequest(endpoint, options);
-  if (res.status === 401 && !isAuthCall && !isCredentialMutation) {
+  if (res.status === 401 && !isAuthCall) {
     // Nếu phiên đã đổi hoặc đăng xuất trong lúc request đang chạy, không dùng token của phiên mới để retry/clear.
     if (reqEpoch !== sessionEpoch) return res;
     const latestToken = authTokens.get();

@@ -429,7 +429,7 @@ export function CheckoutScreen({ params }) {
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
 
-  const days = useMemo(() => nextDays(14), []);
+  const days = useMemo(() => nextDays(7), []);
   const holidayOpts = useMemo(
     () => ({ holidays: s.holidays || [], sundaysClosed: s.sundaysClosed !== false }),
     [s.holidays, s.sundaysClosed],

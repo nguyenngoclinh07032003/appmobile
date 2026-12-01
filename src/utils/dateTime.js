@@ -4,9 +4,8 @@ import { toVnParts } from './vnTime.js';
 
 export const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
-// Chế độ test: mở toàn bộ khung giờ 00:00 – 23:45 (không giới hạn giờ làm việc / không chặn lead time).
-// Đổi về false khi cần bật lại khung giờ chuẩn 08:00 – 20:00 (đặt trước tối thiểu 45 phút).
-export const ALLOW_ALL_TIME_SLOTS = true;
+// Khung giờ chuẩn theo backend (29/11): 08:00 – 20:00, đặt trước tối thiểu 45 phút.
+export const ALLOW_ALL_TIME_SLOTS = false;
 
 // Khung giờ nhận lịch trong ngày (phút tính từ 00:00).
 export const MIN_DAY_MINUTE = ALLOW_ALL_TIME_SLOTS ? 0 : 8 * 60; // 00:00 (chuẩn: 08:00)

@@ -174,7 +174,7 @@ function WarrantyView() {
     const svc0 = getService((o.items || [])[0]?.id);
     const svcTitle = svc0?.name || (o.items || [])[0]?.name || 'Dịch vụ kỹ thuật';
     const isNotStarted = Boolean(info.notStarted || info.reason === 'WARRANTY_NOT_STARTED');
-    const displayStartMs = info.startsAt || o.warrantyStartAt || (isNotStarted && o.doneAt ? o.doneAt + 86400000 : o.doneAt);
+    const displayStartMs = info.startsAt || o.warrantyStartAt || o.doneAt;
     return (
       <Card style={{ marginTop: 10 }}>
         <Tap style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }} onPress={() => nav.push('order', { code: o.code })}>

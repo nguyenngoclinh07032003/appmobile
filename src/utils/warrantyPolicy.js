@@ -262,28 +262,31 @@ export function applyServerWarrantyEligibility(baseInfo, serverElig, formatDateF
     const reason = String(serverElig.reason_code || serverElig.reasonCode || baseInfo?.reason || 'WARRANTY_EXPIRED');
     const isNotStarted = reason === 'WARRANTY_NOT_STARTED';
     const noWarranty = !isNotStarted && (totalDays === 0 || reason === 'WARRANTY_NOT_APPLICABLE' || reason === 'NO_WARRANTY');
+    const resolvedTotalDays = noWarranty ? 0 : totalDays;
+    const hotlineText = serverElig.support_hotline ? ` ${serverElig.support_hotline}` : '';
+    const noWarrantyText = `Đơn này không có bảo hành dịch vụ. Trong 72 giờ sau khi hoàn thành, gọi hotline${hotlineText} để được làm lại miễn phí.`;
     const notStartedFallback = normalizedRawStart && startsAt && typeof formatDateFn === 'function'
       ? `Bảo hành sẽ chính thức bắt đầu từ ngày ${formatDateFn(startsAt)}${until ? ` (đến ${formatDateFn(until)})` : ''}.`
       : 'Thời hạn bảo hành chưa bắt đầu.';
     return {
       ...baseInfo,
       ok: false,
-      totalDays,
-      daysLeft: isNotStarted ? totalDays : 0,
-      isFinalDay: !isNotStarted && (reason === 'WARRANTY_FINAL_DAY_CUTOFF' || Boolean(serverElig.is_final_day)),
-      isCutoff: reason === 'WARRANTY_FINAL_DAY_CUTOFF',
+      totalDays: resolvedTotalDays,
+      daysLeft: isNotStarted ? resolvedTotalDays : 0,
+      isFinalDay: !isNotStarted && !noWarranty && (reason === 'WARRANTY_FINAL_DAY_CUTOFF' || Boolean(serverElig.is_final_day)),
+      isCutoff: !noWarranty && reason === 'WARRANTY_FINAL_DAY_CUTOFF',
       notStarted: isNotStarted,
       noWarranty,
       reason,
-      startsAt,
-      startYmd,
-      until,
-      endYmd,
-      text: toVietnamese(serverElig.message, '') || (isNotStarted
-        ? notStartedFallback
-        : (baseInfo?.text || (noWarranty
-          ? 'Dịch vụ này không áp dụng bảo hành.'
-          : `Đơn đã hết thời hạn bảo hành ${totalDays} ngày.`))),
+      startsAt: noWarranty ? null : startsAt,
+      startYmd: noWarranty ? null : startYmd,
+      until: noWarranty ? null : until,
+      endYmd: noWarranty ? null : endYmd,
+      text: noWarranty
+        ? (toVietnamese(serverElig.message, '') || noWarrantyText)
+        : (toVietnamese(serverElig.message, '') || (isNotStarted
+          ? notStartedFallback
+          : (baseInfo?.text || `Đơn đã hết thời hạn bảo hành ${resolvedTotalDays} ngày.`))),
       supportHotline: serverElig.support_hotline || null,
       retentionVoucher: serverElig.retention_voucher || null,
       fromServer: true,

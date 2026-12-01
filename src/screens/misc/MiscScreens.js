@@ -442,7 +442,7 @@ export function OrderScreen({ params }) {
     return () => clearInterval(timer);
   }, [orderReqId, orderStatus, orderNeedsSync, screenActive]);
 
-  const editDays = useMemo(() => nextDays(14), []);
+  const editDays = useMemo(() => nextDays(7), []);
   const holidayOpts = useMemo(
     () => ({ holidays: s.holidays || [], sundaysClosed: s.sundaysClosed !== false }),
     [s.holidays, s.sundaysClosed],
@@ -2342,12 +2342,12 @@ export function OrderScreen({ params }) {
                     : winfo.pending
                       ? { label: 'Chưa bắt đầu', fg: C.primary, bg: C.primarySoft, accent: C.primary, icon: 'clock' }
                       : { label: 'Hết hiệu lực', fg: C.muted, bg: C.surface, accent: null, icon: 'shield-alert' };
-          const displayStartMs = winfo.startsAt || o.warrantyStartAt || (isNotStarted && o.doneAt ? o.doneAt + 86400000 : o.doneAt);
+          const displayStartMs = winfo.startsAt || o.warrantyStartAt || o.doneAt;
           const displayEndMs = winfo.until || o.warrantyEndAt;
           const daysLeftDisplay = (winfo.ok || isActivePending || isNotStarted) ? (winfo.daysLeft ?? winfo.totalDays) : 0;
           const ratio = winfo.totalDays > 0 ? Math.max(0, Math.min(1, daysLeftDisplay / winfo.totalDays)) : 0;
           const showCertBtn = hasServicePeriod;
-          const showRequestBtn = o.status === 'done' && !winfo.openCode && (winfo.ok || winfo.isCutoff || isNotStarted);
+          const showRequestBtn = o.status === 'done' && !winfo.openCode && !winfo.noWarranty && (winfo.ok || winfo.isCutoff || isNotStarted);
           return (
             <Card
               style={[
