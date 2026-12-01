@@ -68,6 +68,9 @@ export function Shell() {
   const darkTop = !loggedIn ? Boolean(effectiveAuthMode) : (topName ? false : DARK_TOP.includes(activeTab));
   const iosInset = winHeight >= 852 ? 54 : winHeight >= 812 ? 47 : 20;
   const topInset = Platform.OS === 'android' ? StatusBar.currentHeight || 0 : Platform.OS === 'ios' ? iosInset : 0;
+  // Android 15+ edge-to-edge: thanh điều hướng 3 nút hệ thống (||| □ <) cao ~48dp đè lên đáy màn hình.
+  // Chừa sẵn vùng đệm 48dp ngay dưới Shell để BottomNav, GuestHomeScreen và mọi thanh dock luôn nằm trọn phía trên.
+  const androidBottomInset = Platform.OS === 'android' ? 48 : 0;
 
   return (
     <View style={[st.fill, { backgroundColor: C.bg }]}>
@@ -111,6 +114,7 @@ export function Shell() {
           <DialogHost />
         </>
       )}
+      {androidBottomInset > 0 ? <View style={{ height: androidBottomInset, backgroundColor: '#fff' }} /> : null}
     </View>
   );
 }

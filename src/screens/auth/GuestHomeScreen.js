@@ -267,7 +267,7 @@ const styles = StyleSheet.create({
   lockedBenefitText: { color: C.ink2, fontSize: 12, fontWeight: '700' },
   registerLink: { marginTop: 14, padding: 8 },
   registerLinkText: { color: C.muted, fontSize: 12 },
-  bottomNav: { flexDirection: 'row', alignItems: 'center', paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 22 : 8, backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
+  bottomNav: { flexDirection: 'row', alignItems: 'center', paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 22 : 10, backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
   emptyCatalogCard: { padding: 18, borderRadius: 17, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, alignItems: 'center', gap: 10 },
   emptyCatalogTitle: { fontSize: 14, fontWeight: '800', color: C.ink, textAlign: 'center' },
   emptyCatalogBody: { fontSize: 12, color: C.muted, textAlign: 'center', lineHeight: 17 },

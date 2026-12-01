@@ -40,7 +40,7 @@ export default function BottomNav() {
                 </View>
               ) : null}
             </View>
-            <Text style={[styles.navLabel, on && styles.navLabelOn]} numberOfLines={1}>{t.label}</Text>
+            <Text style={[styles.navLabel, on && styles.navLabelOn]} numberOfLines={1} maxFontSizeMultiplier={1.08}>{t.label}</Text>
           </TouchableOpacity>
         );
       })}
@@ -55,7 +55,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: C.line,
     paddingTop: 7,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 9,
+    paddingBottom: Platform.OS === 'ios' ? 24 : 10,
     ...shadow.sm,
   },
   navItem: { flex: 1, alignItems: 'center' },

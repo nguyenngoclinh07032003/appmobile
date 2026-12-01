@@ -62,8 +62,17 @@ export function Btn({ title, onPress, variant = 'primary', small, style, disable
         disabled && { opacity: 0.45 },
       ]}
     >
-      {icon ? <AppIcon icon={icon} size={small ? 14 : 17} color={v.text.color} strokeWidth={2.2} /> : null}
-      <Text style={[ui.btnText, small && ui.btnTextSm, v.text, textStyle]} numberOfLines={1}>{title}</Text>
+      {icon ? <AppIcon icon={icon} size={small ? 13 : 15} color={v.text.color} strokeWidth={2.2} /> : null}
+      <Text
+        style={[ui.btnText, small && ui.btnTextSm, v.text, textStyle]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        maxFontSizeMultiplier={1.1}
+        ellipsizeMode="tail"
+      >
+        {title}
+      </Text>
     </TouchableOpacity>
   );
 }
@@ -251,8 +260,8 @@ export function SectionTitle({ title, action, onAction, style }) {
 export function Chip({ label, icon, on, onPress, style }) {
   return (
     <Tap onPress={onPress} scaleTo={0.95} style={[ui.chip, on && ui.chipOn, style]}>
-      {icon ? <AppIcon icon={icon} size={15} color={on ? '#fff' : C.primary} strokeWidth={2.1} style={{ marginRight: 6 }} /> : null}
-      <Text style={[ui.chipText, on && ui.chipTextOn]}>{label}</Text>
+      {icon ? <AppIcon icon={icon} size={14} color={on ? '#fff' : C.primary} strokeWidth={2.1} style={{ marginRight: 5 }} /> : null}
+      <Text style={[ui.chipText, on && ui.chipTextOn]} numberOfLines={1} maxFontSizeMultiplier={1.1}>{label}</Text>
     </Tap>
   );
 }
@@ -354,15 +363,34 @@ export function Segmented({ items, value, onChange, style }) {
           >
             {compact ? (
               <>
-                <Text style={[ui.segmentText, { fontSize: 11.5 }, on && ui.segmentTextOn]} numberOfLines={1}>{it.label}</Text>
+                <Text
+                  style={[ui.segmentText, { fontSize: 11.5 }, on && ui.segmentTextOn]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  maxFontSizeMultiplier={1.08}
+                >
+                  {it.label}
+                </Text>
                 {it.count != null ? (
-                  <Text style={{ fontSize: 10.5, fontWeight: on ? '800' : '600', color: on ? C.primary : C.faint, marginTop: 1 }}>
+                  <Text
+                    style={{ fontSize: 10.5, fontWeight: on ? '800' : '600', color: on ? C.primary : C.faint, marginTop: 1 }}
+                    maxFontSizeMultiplier={1.08}
+                  >
                     {it.count}
                   </Text>
                 ) : null}
               </>
             ) : (
-              <Text style={[ui.segmentText, on && ui.segmentTextOn]} numberOfLines={1}>{it.label}{it.count ? ` (${it.count})` : ''}</Text>
+              <Text
+                style={[ui.segmentText, on && ui.segmentTextOn]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                maxFontSizeMultiplier={1.1}
+              >
+                {it.label}{it.count ? ` (${it.count})` : ''}
+              </Text>
             )}
           </Tap>
         );
@@ -372,7 +400,7 @@ export function Segmented({ items, value, onChange, style }) {
 }
 
 export function Badge({ text, fg = C.primary, bg = C.primarySoft, style }) {
-  return <View style={[ui.pill, { backgroundColor: bg }, style]}><Text style={[ui.pillText, { color: fg }]}>{text}</Text></View>;
+  return <View style={[ui.pill, { backgroundColor: bg }, style]}><Text style={[ui.pillText, { color: fg }]} numberOfLines={1} maxFontSizeMultiplier={1.1}>{text}</Text></View>;
 }
 
 export function StatusChip({ status, meta }) {
@@ -800,35 +828,39 @@ const webNoOutline = Platform.select({ web: { outlineStyle: 'none' }, default: {
 
 export const ui = StyleSheet.create({
   btn: {
-    minHeight: 48,
+    minHeight: 44,
     borderRadius: R.md,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     flexDirection: 'row',
-    gap: 6,
-  },
-  btnSm: {
-    minHeight: 36,
-    borderRadius: 10,
-    paddingHorizontal: 11,
     gap: 5,
   },
+  btnSm: {
+    minHeight: 35,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    gap: 4,
+  },
   btnText: {
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 13.5,
+    lineHeight: 18,
     fontWeight: '800',
     letterSpacing: -0.2,
     textAlign: 'center',
     flexShrink: 1,
+    includeFontPadding: false,
   },
   btnTextSm: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 15,
     fontWeight: '700',
     letterSpacing: -0.1,
     textAlign: 'center',
     flexShrink: 1,
+    includeFontPadding: false,
   },
   badge: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
   badgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
@@ -893,7 +925,7 @@ export const ui = StyleSheet.create({
   sRowName: { fontSize: 14, fontWeight: '700', color: C.ink, lineHeight: 19, marginBottom: 4 },
   modalWrap: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(7,26,58,0.55)' },
-  sheet: { width: '100%', maxWidth: 430, backgroundColor: '#fff', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10, maxHeight: '88%', ...shadow.lg },
+  sheet: { width: '100%', maxWidth: 430, backgroundColor: '#fff', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 18, paddingTop: 10, paddingBottom: Platform.OS === 'android' ? 52 : Platform.OS === 'ios' ? 20 : 12, maxHeight: '88%', ...shadow.lg },
   handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.line, alignSelf: 'center', marginBottom: 12 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   sheetTitle: { fontSize: 18, fontWeight: '800', color: C.ink, flex: 1, letterSpacing: -0.2 },
