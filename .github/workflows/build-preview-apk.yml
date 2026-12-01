@@ -9,6 +9,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
@@ -23,4 +25,4 @@ jobs:
       - run: npm ci
 
       - name: Build preview APK
-        run: npx eas-cli@latest build --platform android --profile preview --non-interactive --wait
+        run: npx eas-cli@latest build --platform android --profile preview --non-interactive --no-wait

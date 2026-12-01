@@ -9,14 +9,26 @@ on:
       - "assets/**"
       - "package.json"
       - "package-lock.json"
+      - "app.json"
+      - "eas.json"
+      - "babel.config.*"
+      - "metro.config.*"
+      - ".github/workflows/publish-preview-ota.yml"
+
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: android-preview-ota
+  cancel-in-progress: true
+
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       EXPO_PUBLIC_API_URL: https://server.hrmss.cyou/api/v1
@@ -30,6 +42,9 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - name: Run tests
+        run: npm test
 
       - name: Publish OTA to preview
         run: >-
