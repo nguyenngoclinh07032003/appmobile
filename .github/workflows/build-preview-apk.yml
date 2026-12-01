@@ -13,6 +13,7 @@ jobs:
 
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_GIT_COMMIT: ${{ github.sha }}
 
     steps:
       - uses: actions/checkout@v4

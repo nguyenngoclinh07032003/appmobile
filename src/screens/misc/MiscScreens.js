@@ -38,6 +38,7 @@ import {
 } from '../shared/actionHelpers';
 import { TrackingCard, VietQRPay, WarrantyBookingSheet, SymptomBreakdownView, ProcedureServices } from '../../components/order';
 import { WarrantyCertificate } from './WarrantyCertificate';
+import { appInfo } from '../../utils/appInfo';
 
 const newAttId = () => `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 // "60 phút" → "1 tiếng" cho câu chữ chính sách huỷ.
@@ -428,7 +429,7 @@ export function OrderScreen({ params }) {
     const fetchKey = `${o.code}:${todayKeyStr}:${serverEligFetchedAt}`;
     if (eligFetchRef.current === fetchKey) return;
     eligFetchRef.current = fetchKey;
-    aRef.current?.checkWarrantyEligibility?.(o.code)?.catch?.(() => {});
+    aRef.current?.checkWarrantyEligibility?.(o.code)?.catch?.(() => { });
   }, [o?.code, o?.status, o?.kind, o?.dbRequestId, o?.serverWarrantyEligibility, serverEligFetchedAt]);
 
   // Dự phòng khi socket mất kết nối: chỉ tải lại đúng đơn đang mở mỗi 30s (khi socket kết nối đã có realtime).
@@ -901,7 +902,7 @@ export function OrderScreen({ params }) {
                       variant="outline"
                       small
                       style={{ flex: 1 }}
-                      onPress={() => Linking.openURL(`tel:${String(o.tech.phone).replace(/\s+/g, '')}`).catch(() => {})}
+                      onPress={() => Linking.openURL(`tel:${String(o.tech.phone).replace(/\s+/g, '')}`).catch(() => { })}
                     />
                   ) : null}
                   <Btn
@@ -1498,7 +1499,7 @@ export function OrderScreen({ params }) {
                   u.alert('Chưa có số điện thoại', 'Số điện thoại kỹ thuật viên chưa sẵn sàng.', '📞');
                   return;
                 }
-                Linking.openURL(`tel:${techPhone}`).catch(() => {});
+                Linking.openURL(`tel:${techPhone}`).catch(() => { });
               }}
               style={{ backgroundColor: C.greenSoft }}
               label="Gọi thợ"
@@ -2094,62 +2095,62 @@ export function OrderScreen({ params }) {
                   .reduce((sum, l) => sum + (Number(l.price) || 0) * Math.max(1, Number(l.qty) || 1), 0);
                 const signedInitDelta = hasActiveQuote
                   ? (o.quote?.quotationType === 'SUPPLEMENTAL'
-                      ? (Number(o.quote.initialServiceDelta) || 0)
-                      : (bookedLinesCost.length
-                          ? (Math.max(0, bookedLinesSumCost - (Number(o.productDiscount) || 0) - (Number(o.comboDiscount) || 0)) - bookedValue(o))
-                          : 0))
+                    ? (Number(o.quote.initialServiceDelta) || 0)
+                    : (bookedLinesCost.length
+                      ? (Math.max(0, bookedLinesSumCost - (Number(o.productDiscount) || 0) - (Number(o.comboDiscount) || 0)) - bookedValue(o))
+                      : 0))
                   : (hasApprovedEst
-                      ? (Number(o.quote?.initialServiceDelta) || (bookedLinesCost.length
-                          ? (Math.max(0, bookedLinesSumCost - (Number(o.productDiscount) || 0) - (Number(o.comboDiscount) || 0)) - bookedValue(o))
-                          : 0))
-                      : 0);
+                    ? (Number(o.quote?.initialServiceDelta) || (bookedLinesCost.length
+                      ? (Math.max(0, bookedLinesSumCost - (Number(o.productDiscount) || 0) - (Number(o.comboDiscount) || 0)) - bookedValue(o))
+                      : 0))
+                    : 0);
                 const deductCost = partDisc + (Number(o.voucherDiscount) || 0) + lateDiscountAmount(o);
                 const isApprovedWithBill = Boolean(
                   hasActiveQuote && o.quote.approved && o.bill && (o.bill.quotationTotal != null || o.bill.supplementalTotal > 0),
                 );
                 const estExtraMin = signedInitDelta < 0
                   ? (hasActiveQuote && o.quote.hasEstimatedRange
-                      ? Math.max(0, Number(o.quote.extraMin) || 0)
-                      : Math.max(0, (Number(o.quote?.approvedTotalMin) || 0) - Math.max(0, bookedValue(o) + signedInitDelta)))
+                    ? Math.max(0, Number(o.quote.extraMin) || 0)
+                    : Math.max(0, (Number(o.quote?.approvedTotalMin) || 0) - Math.max(0, bookedValue(o) + signedInitDelta)))
                   : (hasActiveQuote && o.quote.hasEstimatedRange
-                      ? Math.max(0, (Number(o.quote.extraMin) || 0) + signedInitDelta)
-                      : Math.max(0, (Number(o.quote?.approvedTotalMin) || 0) - bookedValue(o)));
+                    ? Math.max(0, (Number(o.quote.extraMin) || 0) + signedInitDelta)
+                    : Math.max(0, (Number(o.quote?.approvedTotalMin) || 0) - bookedValue(o)));
                 const estExtraMax = signedInitDelta < 0
                   ? (hasActiveQuote && o.quote.hasEstimatedRange
-                      ? Math.max(estExtraMin, Number(o.quote.extraMax) || 0)
-                      : Math.max(estExtraMin, (Number(o.quote?.approvedTotalMax) || 0) - Math.max(0, bookedValue(o) + signedInitDelta)))
+                    ? Math.max(estExtraMin, Number(o.quote.extraMax) || 0)
+                    : Math.max(estExtraMin, (Number(o.quote?.approvedTotalMax) || 0) - Math.max(0, bookedValue(o) + signedInitDelta)))
                   : (hasActiveQuote && o.quote.hasEstimatedRange
-                      ? Math.max(estExtraMin, (Number(o.quote.extraMax) || 0) + signedInitDelta)
-                      : Math.max(estExtraMin, (Number(o.quote?.approvedTotalMax) || 0) - bookedValue(o)));
+                    ? Math.max(estExtraMin, (Number(o.quote.extraMax) || 0) + signedInitDelta)
+                    : Math.max(estExtraMin, (Number(o.quote?.approvedTotalMax) || 0) - bookedValue(o)));
                 const billExtra = billExtraAmount(o);
                 const quoteExtra = hasActiveQuote
                   ? (isApprovedWithBill
-                      ? billExtra
-                      : (o.quote.quotationType === 'SUPPLEMENTAL'
-                          ? (Number(o.quote.extraAmount) || Math.max(0, (Number(o.quote.total) || 0) - bookedValue(o)))
-                          : Math.max(0, (Number(o.quote.total) || 0) - bookedValue(o))))
+                    ? billExtra
+                    : (o.quote.quotationType === 'SUPPLEMENTAL'
+                      ? (Number(o.quote.extraAmount) || Math.max(0, (Number(o.quote.total) || 0) - bookedValue(o)))
+                      : Math.max(0, (Number(o.quote.total) || 0) - bookedValue(o))))
                   : billExtra;
                 const quoteServiceReduction = isEstQuote
                   ? (signedInitDelta < 0 ? Math.abs(signedInitDelta) : 0)
                   : (quoteExtra === 0
-                      ? (isApprovedWithBill
-                          ? (o.bill.amountDue != null && Number(o.bill.amountDue) > 0
-                              ? Math.max(0, Math.round(bookedValue(o) - (Number(o.bill.amountDue) + deductCost)))
-                              : (Number(o.quote?.total) < bookedValue(o)
-                                  ? Math.max(0, Math.round(bookedValue(o) - Number(o.quote.total)))
-                                  : 0))
-                          : (hasActiveQuote && (Number(o.quote.total) || 0) < bookedValue(o)
-                              ? Math.max(0, Math.round(bookedValue(o) - (Number(o.quote.total) || 0)))
-                              : (!hasActiveQuote && o.bill && (o.bill.quotationTotal != null || o.bill.supplementalTotal > 0)
-                                  ? (Number(o.bill.amountDue) > 0
-                                      ? Math.max(0, Math.round(bookedValue(o) - (Number(o.bill.amountDue) + deductCost)))
-                                      : (o.quote?.approvedTotal != null && Number(o.quote.approvedTotal) < bookedValue(o)
-                                          ? Math.max(0, Math.round(bookedValue(o) - Number(o.quote.approvedTotal)))
-                                          : 0))
-                                  : (!hasActiveQuote && o.quote?.approvedTotal != null && Number(o.quote.approvedTotal) < bookedValue(o)
-                                      ? Math.max(0, Math.round(bookedValue(o) - Number(o.quote.approvedTotal)))
-                                      : 0))))
-                      : 0);
+                    ? (isApprovedWithBill
+                      ? (o.bill.amountDue != null && Number(o.bill.amountDue) > 0
+                        ? Math.max(0, Math.round(bookedValue(o) - (Number(o.bill.amountDue) + deductCost)))
+                        : (Number(o.quote?.total) < bookedValue(o)
+                          ? Math.max(0, Math.round(bookedValue(o) - Number(o.quote.total)))
+                          : 0))
+                      : (hasActiveQuote && (Number(o.quote.total) || 0) < bookedValue(o)
+                        ? Math.max(0, Math.round(bookedValue(o) - (Number(o.quote.total) || 0)))
+                        : (!hasActiveQuote && o.bill && (o.bill.quotationTotal != null || o.bill.supplementalTotal > 0)
+                          ? (Number(o.bill.amountDue) > 0
+                            ? Math.max(0, Math.round(bookedValue(o) - (Number(o.bill.amountDue) + deductCost)))
+                            : (o.quote?.approvedTotal != null && Number(o.quote.approvedTotal) < bookedValue(o)
+                              ? Math.max(0, Math.round(bookedValue(o) - Number(o.quote.approvedTotal)))
+                              : 0))
+                          : (!hasActiveQuote && o.quote?.approvedTotal != null && Number(o.quote.approvedTotal) < bookedValue(o)
+                            ? Math.max(0, Math.round(bookedValue(o) - Number(o.quote.approvedTotal)))
+                            : 0))))
+                    : 0);
                 return (
                   <>
                     <Bill l="Tổng tiền dịch vụ" v={formatVND(o.goods)} />
@@ -2185,21 +2186,21 @@ export function OrderScreen({ params }) {
               v={
                 o.status === 'cancelled'
                   ? ((o.inspectionFee || 0) > 0
-                      ? (isPaid(o)
-                          ? 'Đã thanh toán phí KT'
-                          : (o.bill?.cashClaimPending ? 'Đã báo trả tiền mặt · chờ thợ xác nhận' : 'Cần thanh toán phí KT'))
-                      : 'Đã huỷ (0đ)')
+                    ? (isPaid(o)
+                      ? 'Đã thanh toán phí KT'
+                      : (o.bill?.cashClaimPending ? 'Đã báo trả tiền mặt · chờ thợ xác nhận' : 'Cần thanh toán phí KT'))
+                    : 'Đã huỷ (0đ)')
                   : o.status === 'out_of_warranty'
                     ? 'Chờ báo giá sửa có phí'
                     : isPaid(o)
                       ? (isQRPayment(o) ? 'Đã chuyển khoản VietQR' : 'Đã thanh toán')
                       : o.bill?.cashClaimPending
                         ? 'Đã báo trả tiền mặt · chờ thợ xác nhận'
-                      : o.status === 'pending_payment' && (o.bill?.paidAmount || 0) > 0
-                        ? 'Đã trả một phần · Vui lòng thanh toán phần còn lại'
-                        : o.status === 'pending_payment'
-                          ? (isQRPayment(o) ? 'Chờ thanh toán VietQR' : 'Chờ khách thanh toán')
-                          : isQRPayment(o) ? 'Thanh toán qua QR (Thợ không thu tiền mặt)' : 'Chưa đến bước thanh toán'
+                        : o.status === 'pending_payment' && (o.bill?.paidAmount || 0) > 0
+                          ? 'Đã trả một phần · Vui lòng thanh toán phần còn lại'
+                          : o.status === 'pending_payment'
+                            ? (isQRPayment(o) ? 'Chờ thanh toán VietQR' : 'Chờ khách thanh toán')
+                            : isQRPayment(o) ? 'Thanh toán qua QR (Thợ không thu tiền mặt)' : 'Chưa đến bước thanh toán'
               }
               green={(o.status !== 'out_of_warranty' && isPaid(o)) || (o.status === 'cancelled' && !(o.inspectionFee > 0))}
             />
@@ -2210,14 +2211,14 @@ export function OrderScreen({ params }) {
                 <View style={mx.totalRow}>
                   <Text style={{ fontWeight: '800', fontSize: 15, color: C.ink, flex: 1 }}>
                     {o.status !== 'cancelled' &&
-                    ((o.quote &&
-                      !o.quote.rejectReason &&
-                      !o.quote.revisionRequested &&
-                      o.quote.status !== 'REJECTED' &&
-                      o.quote.hasEstimatedRange) ||
-                      (!(o.quote && !o.quote.rejectReason && !o.quote.revisionRequested && o.quote.status !== 'REJECTED' && o.quote.isExternalFinalization && !o.quote.hasEstimatedRange) &&
-                        o.quote?.approvedHasEstimatedRange &&
-                        (getPendingExternalEstimates(o).length > 0 || o.quote?.revisionRequested)))
+                      ((o.quote &&
+                        !o.quote.rejectReason &&
+                        !o.quote.revisionRequested &&
+                        o.quote.status !== 'REJECTED' &&
+                        o.quote.hasEstimatedRange) ||
+                        (!(o.quote && !o.quote.rejectReason && !o.quote.revisionRequested && o.quote.status !== 'REJECTED' && o.quote.isExternalFinalization && !o.quote.hasEstimatedRange) &&
+                          o.quote?.approvedHasEstimatedRange &&
+                          (getPendingExternalEstimates(o).length > 0 || o.quote?.revisionRequested)))
                       ? 'Tổng thanh toán (dự kiến)'
                       : 'Tổng thanh toán'}
                   </Text>
@@ -2758,8 +2759,8 @@ export function OrderScreen({ params }) {
                 ? 'Thợ đã hoàn thành sửa chữa và sẽ kiểm tra lại giá / hoá đơn mua ngoài rồi gửi lại để bạn nghiệm thu.'
                 : rejectMode === 'revise'
                   ? (isExtFin
-                      ? 'Thợ sẽ kiểm tra lại giá / hoá đơn vật tư phát sinh và gửi lại cho bạn.'
-                      : 'Thợ sẽ nhận được yêu cầu và điều chỉnh lại phương án / chi phí cho bạn.')
+                    ? 'Thợ sẽ kiểm tra lại giá / hoá đơn vật tư phát sinh và gửi lại cho bạn.'
+                    : 'Thợ sẽ nhận được yêu cầu và điều chỉnh lại phương án / chi phí cho bạn.')
                   : isRejectSupplemental
                     ? 'Chỉ từ chối phần phát sinh mới, đơn hàng vẫn tiếp tục thực hiện các hạng mục đã đặt/đã duyệt.'
                     : isRejectOnSite
@@ -3700,6 +3701,56 @@ export function ProfileScreen() {
         <Card style={{ marginTop: 12, padding: 0, overflow: 'hidden' }}>
           <ListRow icon="lock" iconBg={C.primarySoft} label="Đổi mật khẩu" onPress={() => setShowPw(true)} />
           <ListRow icon="trash-2" label="Xoá tài khoản" sub="Xoá vĩnh viễn tài khoản và dữ liệu" danger onPress={() => { setDelPwd(''); setDelErr(''); setShowDelete(true); }} last />
+        </Card>
+        <Card style={{ marginTop: 12, padding: 16 }}>
+          <Text style={{
+            fontSize: 15,
+            fontWeight: '800',
+            color: C.ink,
+            marginBottom: 12
+          }}>
+            Thông tin ứng dụng
+          </Text>
+
+          {[
+            ['Git Commit', appInfo.commit],
+            ['Channel', appInfo.channel || 'N/A'],
+            ['Runtime', appInfo.runtime?.slice(0, 7) || 'N/A'],
+            ['Nguồn phiên bản', appInfo.source],
+            ['Update ID', appInfo.updateId || 'N/A'],
+            ['Thời gian cập nhật', appInfo.createdAt
+              ? new Date(appInfo.createdAt).toLocaleString('vi-VN')
+              : 'N/A'],
+          ].map(([label, value]) => (
+            <View
+              key={label}
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                paddingVertical: 9,
+                borderBottomWidth: 1,
+                borderBottomColor: C.line,
+                gap: 12
+              }}
+            >
+              <Text style={{ color: C.muted, fontSize: 13 }}>
+                {label}
+              </Text>
+              <Text
+                selectable
+                style={{
+                  flex: 1,
+                  color: C.ink,
+                  fontSize: 13,
+                  fontWeight: '600',
+                  textAlign: 'right'
+                }}
+              >
+                {value}
+              </Text>
+            </View>
+          ))}
         </Card>
       </ScrollView>
       <View style={mx.dock}><Btn title={saving ? 'Đang lưu…' : 'Lưu thay đổi'} disabled={saving} style={{ flex: 1 }} onPress={save} /></View>
