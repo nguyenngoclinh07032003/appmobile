@@ -2,6 +2,7 @@
   "expo": {
     "name": "Thợ Minh Đức",
     "slug": "tho-minh-duc-app",
+    "owner": "hrmssteam",
     "version": "3.0.8",
     "orientation": "portrait",
     "icon": "./assets/app-icon.png",
