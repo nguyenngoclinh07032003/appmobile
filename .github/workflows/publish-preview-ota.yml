@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 15
 
     env:
+      TZ: Asia/Ho_Chi_Minh
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       EXPO_PUBLIC_API_URL: https://server.hrmss.cyou/api/v1
 
