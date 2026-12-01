@@ -1317,7 +1317,7 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
                   <Text style={{ fontWeight: '800', color: C.ink }}>{st.title}{st.is_required ? '' : ' (không bắt buộc)'}</Text>
                   <Text style={ui.meta}>
                     {[
-                      Number(st.step_no) > 1 ? (stepRequiresPhoto(st) ? 'cần ảnh' : 'không bắt buộc ảnh') : null,
+                      stepRequiresPhoto(st) ? 'cần ảnh' : 'không bắt buộc ảnh',
                       !inScope ? 'Ngoài phạm vi phụ trách' : (done ? (st.status === 'SKIPPED' ? 'Bỏ qua' : 'Đã xong') : (editable ? 'bấm để làm' : null)),
                     ].filter(Boolean).join(' · ')}
                   </Text>
@@ -1357,11 +1357,17 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
                     <Checkbox key={it} on={checked.includes(it)} label={it}
                       onPress={() => setChecked((p) => (p.includes(it) ? p.filter((x) => x !== it) : [...p, it]))} />
                   ))}
-                  {Number(st.step_no) > 1 ? (() => {
-                    const isHandoverStep = /bàn giao|hoàn thành|nghiệm thu/i.test(String(st.title || ''));
-                    const photoLabel = st.require_photo
-                      ? (isHandoverStep ? 'Ảnh hoàn thành / bàn giao (bắt buộc)' : 'Ảnh bước (bắt buộc)')
-                      : (isHandoverStep ? 'Ảnh hoàn thành / bàn giao' : 'Ảnh minh chứng (tuỳ chọn)');
+                  {(() => {
+                    // Mọi bước đều có ô ảnh (Bước 1: ảnh hiện trạng trước khi sửa); bước bắt buộc ảnh mà thiếu thì backend
+                    // trả PHOTO_REQUIRED, nên phải cho thợ thêm ảnh ngay tại bước.
+                    const isFirstStep = Number(st.step_no) <= 1;
+                    const isHandoverStep = !isFirstStep && /bàn giao|hoàn thành|nghiệm thu/i.test(String(st.title || ''));
+                    const required = stepRequiresPhoto(st);
+                    const photoLabel = isFirstStep
+                      ? (required ? 'Ảnh hiện trạng trước khi sửa (bắt buộc)' : 'Ảnh hiện trạng trước khi sửa (tuỳ chọn)')
+                      : required
+                        ? (isHandoverStep ? 'Ảnh hoàn thành / bàn giao (bắt buộc)' : 'Ảnh bước (bắt buộc)')
+                        : (isHandoverStep ? 'Ảnh hoàn thành / bàn giao' : 'Ảnh minh chứng (tuỳ chọn)');
                     return (
                       <View style={{ marginTop: 2 }}>
                         <Text style={[ui.meta, { fontWeight: '700', marginBottom: 6 }]}>{photoLabel}</Text>
@@ -1387,7 +1393,7 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
                         </View>
                       </View>
                     );
-                  })() : null}
+                  })()}
                   <Field
                     label="Ghi chú bước (tuỳ chọn)"
                     value={stepNote}

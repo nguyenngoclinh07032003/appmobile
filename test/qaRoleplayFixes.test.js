@@ -541,7 +541,9 @@ describe('qaRoleplayFixes: kiểm thử toàn bộ lỗi đồng bộ Khách ↔
     assert.equal(dualAlloc.get(11).photoId, null);
     assert.equal(dualAlloc.get(11).needsBeforeUpload, false);
 
-    assert.equal(stepRequiresPhoto({ step_no: 1, require_photo: true }), false);
+    // Bước 1 có require_photo cũng cần ảnh (backend trả PHOTO_REQUIRED nếu thiếu) -> màn thợ phải có ô thêm ảnh.
+    assert.equal(stepRequiresPhoto({ step_no: 1, require_photo: true }), true);
+    assert.equal(stepRequiresPhoto({ step_no: 1, require_photo: false }), false);
     assert.equal(stepRequiresPhoto({ step_no: 3, require_photo: true }), true);
 
     const step1 = { step_id: 11, step_no: 1, photo_ids: [100] };
@@ -550,8 +552,14 @@ describe('qaRoleplayFixes: kiểm thử toàn bộ lỗi đồng bộ Khách ↔
       { id: 'ev-100', dbAttachmentId: 100, procedureStepId: 11, uri: 'https://cdn.example.com/step1.jpg', note: 'Ảnh kiểm tra quy trình tự động' },
       { id: 'ev-101', dbAttachmentId: 101, procedureStepId: 13, uri: 'https://cdn.example.com/done.jpg', note: 'Ảnh hoàn thành bàn giao thiết bị' },
     ];
+    // Ảnh tự động ẩn của Bước 1 vẫn không hiện; ảnh hiện trạng thợ tự gắn ở Bước 1 thì hiện.
     assert.deepEqual(getProcedureStepDisplayPhotos(step1, sampleEv), []);
     assert.deepEqual(getProcedureStepDisplayPhotos(step3, sampleEv).map((e) => e.dbAttachmentId), [101]);
+    const manualStep1Ev = [
+      ...sampleEv,
+      { id: 'ev-102', dbAttachmentId: 102, procedureStepId: 11, uri: 'https://cdn.example.com/before.jpg', note: 'Ảnh bước 1: Kiểm tra tổng quan thiết bị' },
+    ];
+    assert.deepEqual(getProcedureStepDisplayPhotos(step1, manualStep1Ev).map((e) => e.dbAttachmentId), [102]);
   });
 
   test('Rút gọn quy trình thợ: vật tư mua ngoài giá cố định tính tổng chính xác không tạo khoảng dao động', () => {

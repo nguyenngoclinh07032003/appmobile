@@ -2,6 +2,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { API_BASE_URL, APP_CONFIG } from '../constants/config';
+import { xhrFetch } from './xhrFetch';
 import { viServerMessage, viFieldError, toVietnamese, viNonWorkingDayDetail, viBookingWindowDetail, extractDuplicateRequestCode } from '../utils/viText';
 
 // Mã lỗi nghĩa là việc không còn được giao cho thợ / đã hết hạn / đã có thợ khác nhận.
@@ -367,8 +368,12 @@ async function rawRequest(endpoint, options = {}) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeout) : null;
 
+  // Tải file trên Android / iOS: dùng XMLHttpRequest gốc của React Native. fetch toàn cục của Expo SDK 58
+  // (expo/fetch) không nhận FormData { uri, name, type } -> "Unsupported FormDataPart implementation" (xem xhrFetch.js).
+  const send = formData && Platform.OS !== 'web' ? xhrFetch : fetch;
+
   try {
-    const res = await fetch(url, {
+    const res = await send(url, {
       method,
       headers: reqHeaders,
       body: formData || (body ? JSON.stringify(body) : undefined),

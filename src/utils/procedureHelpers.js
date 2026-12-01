@@ -137,14 +137,15 @@ export function getAutoCompletableProcedureSteps(procedure) {
   );
 }
 
-// Chỉ yêu cầu ảnh từ Bước > 1 (ví dụ Bước 3: Chạy thử và bàn giao); Bước 1 không gắn/không bắt ảnh.
+// Bước có require_photo (kể cả Bước 1: ảnh hiện trạng trước khi sửa) cần ít nhất 1 ảnh, khớp backend
+// (PATCH bước DONE thiếu ảnh -> 400 PHOTO_REQUIRED). Trước đây Bước 1 bị ẩn ô ảnh nên bấm "Xong bước 1" bị kẹt.
 export function stepRequiresPhoto(step) {
-  return Boolean(step?.require_photo) && Number(step?.step_no) > 1;
+  return Boolean(step?.require_photo);
 }
 
-// Ảnh hiển thị theo từng bước quy trình: bỏ qua Bước 1 và bỏ qua ảnh kiểm tra tự động ẩn.
+// Ảnh hiển thị theo từng bước quy trình (kể cả Bước 1); bỏ qua ảnh kiểm tra tự động ẩn.
 export function getProcedureStepDisplayPhotos(step, evidence = []) {
-  if (!step || Number(step.step_no) <= 1) return [];
+  if (!step) return [];
   const list = Array.isArray(evidence) ? evidence : [];
   return list.filter((e) => {
     if (!e?.uri) return false;
