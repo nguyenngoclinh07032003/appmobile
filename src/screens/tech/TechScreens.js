@@ -1259,6 +1259,7 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
     }
     if (!res?.ok) { u.alert('Chưa xong bước', res?.error || 'Vui lòng thử lại.', '⚠️'); return; }
     setOpenId(null);
+    setPhotos([]);
     setStepNote('');
     u.toast(`Đã xong bước ${st.step_no}`, '✅');
   };
@@ -1315,8 +1316,10 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontWeight: '800', color: C.ink }}>{st.title}{st.is_required ? '' : ' (không bắt buộc)'}</Text>
                   <Text style={ui.meta}>
-                    {stepRequiresPhoto(st) ? 'cần ảnh' : 'không bắt buộc ảnh'}
-                    {!inScope ? ' · Ngoài phạm vi phụ trách' : (done ? ` · ${st.status === 'SKIPPED' ? 'Bỏ qua' : 'Đã xong'}` : (editable ? ' · bấm để làm' : ''))}
+                    {[
+                      Number(st.step_no) > 1 ? (stepRequiresPhoto(st) ? 'cần ảnh' : 'không bắt buộc ảnh') : null,
+                      !inScope ? 'Ngoài phạm vi phụ trách' : (done ? (st.status === 'SKIPPED' ? 'Bỏ qua' : 'Đã xong') : (editable ? 'bấm để làm' : null)),
+                    ].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
               </Tap>
@@ -1495,6 +1498,20 @@ export function TechJobScreen({ params }) {
     if (jobReqId && mine) {
       resubscribeOrderRoom(jobReqId);
     }
+  }, [jobReqId, mine]);
+
+  // Realtime: thợ phụ / thợ chính tick xong một bước -> tải lại đúng việc đang mở để đồng đội thấy ngay tiến độ mới.
+  useEffect(() => {
+    if (!jobReqId || !mine) return undefined;
+    return subscribeSocketEvent('request:updated', (ev) => {
+      if (
+        ev &&
+        String(ev.request_id) === String(jobReqId) &&
+        ev.type === 'PROCEDURE_STEP_UPDATED'
+      ) {
+        aRef.current?.refreshOrderById?.(jobReqId, { includeBill: false });
+      }
+    });
   }, [jobReqId, mine]);
 
   // Tải hoá đơn chi tiết của việc khi mở màn hoặc khi trạng thái server thay đổi (không tải hàng loạt lúc đồng bộ).
