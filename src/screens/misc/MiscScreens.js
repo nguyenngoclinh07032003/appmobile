@@ -38,7 +38,6 @@ import {
 } from '../shared/actionHelpers';
 import { TrackingCard, VietQRPay, WarrantyBookingSheet, SymptomBreakdownView, ProcedureServices } from '../../components/order';
 import { WarrantyCertificate } from './WarrantyCertificate';
-import { appInfo } from '../../utils/appInfo';
 
 const newAttId = () => `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 // "60 phút" → "1 tiếng" cho câu chữ chính sách huỷ.
@@ -3701,56 +3700,6 @@ export function ProfileScreen() {
         <Card style={{ marginTop: 12, padding: 0, overflow: 'hidden' }}>
           <ListRow icon="lock" iconBg={C.primarySoft} label="Đổi mật khẩu" onPress={() => setShowPw(true)} />
           <ListRow icon="trash-2" label="Xoá tài khoản" sub="Xoá vĩnh viễn tài khoản và dữ liệu" danger onPress={() => { setDelPwd(''); setDelErr(''); setShowDelete(true); }} last />
-        </Card>
-        <Card style={{ marginTop: 12, padding: 16 }}>
-          <Text style={{
-            fontSize: 15,
-            fontWeight: '800',
-            color: C.ink,
-            marginBottom: 12
-          }}>
-            Thông tin ứng dụng
-          </Text>
-
-          {[
-            ['Git Commit', appInfo.commit],
-            ['Channel', appInfo.channel || 'N/A'],
-            ['Runtime', appInfo.runtime?.slice(0, 7) || 'N/A'],
-            ['Nguồn phiên bản', appInfo.source],
-            ['Update ID', appInfo.updateId || 'N/A'],
-            ['Thời gian cập nhật', appInfo.createdAt
-              ? new Date(appInfo.createdAt).toLocaleString('vi-VN')
-              : 'N/A'],
-          ].map(([label, value]) => (
-            <View
-              key={label}
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                paddingVertical: 9,
-                borderBottomWidth: 1,
-                borderBottomColor: C.line,
-                gap: 12
-              }}
-            >
-              <Text style={{ color: C.muted, fontSize: 13 }}>
-                {label}
-              </Text>
-              <Text
-                selectable
-                style={{
-                  flex: 1,
-                  color: C.ink,
-                  fontSize: 13,
-                  fontWeight: '600',
-                  textAlign: 'right'
-                }}
-              >
-                {value}
-              </Text>
-            </View>
-          ))}
         </Card>
       </ScrollView>
       <View style={mx.dock}><Btn title={saving ? 'Đang lưu…' : 'Lưu thay đổi'} disabled={saving} style={{ flex: 1 }} onPress={save} /></View>

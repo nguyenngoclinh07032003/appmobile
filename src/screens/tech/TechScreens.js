@@ -67,6 +67,7 @@ import { QuoteEditor } from './components/QuoteEditor';
 import { CompleteSheet } from './components/CompleteSheet';
 import { ExternalPartsFinalizeSheet } from './components/ExternalPartsFinalizeSheet';
 import { UsedAndExtraMaterialsCard } from './components/UsedAndExtraMaterialsCard';
+import { AppInfoSection } from './components/AppInfoSection';
 
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const DECLINE_REASONS = ['Bận lịch khác', 'Ngoài khu vực phục vụ', 'Không đúng chuyên môn', 'Lý do khác'];
@@ -995,6 +996,9 @@ export function TechAccountScreen() {
             <ListRow icon={a.isSoundMuted?.() ? 'bell-off' : 'bell'} label="Âm thanh chuông báo" value={a.isSoundMuted?.() ? 'Tắt' : 'Bật'} onPress={() => a.toggleSound?.()} />
             <ListRow icon="headphones" label="Liên hệ điều phối" value={HOTLINE} onPress={u.call} last />
           </View>
+
+          <AppInfoSection />
+
           <Btn
             title="Đăng xuất tài khoản Thợ"
             icon="log-out"

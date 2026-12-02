@@ -62,6 +62,10 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
   const creatingRef = useRef(false);
   const stopRef = useRef(false);
   const timerRef = useRef(null);
+  // Lỗi cuối (chưa tới bước thanh toán / 400 / 403 / 404): dừng hẳn vòng hỏi cho tới khi người dùng bấm Thử lại.
+  const haltedRef = useRef(false);
+  // Hàm hẹn lượt hỏi kế tiếp của vòng hiện tại (gán trong useEffect) để retry() khởi động lại đúng vòng.
+  const scheduleNextRef = useRef(null);
   const alreadyPaidRef = useRef(false);
   const lastPartialRemainingRef = useRef(null);
   const onPaidRef = useRef(onPaid);
@@ -95,7 +99,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
         setError(null);
         return;
       } // để vòng hỏi hoá đơn xác nhận
-      if (res?.code === 'NOT_PAYABLE_YET') { stopPolling(); setError('Đơn chưa đến bước thanh toán.'); return; }
+      if (res?.code === 'NOT_PAYABLE_YET') { haltedRef.current = true; stopPolling(); setError('Đơn chưa đến bước thanh toán.'); return; }
       setError(toVietnamese(res?.message, '') || 'Không kết nối được máy chủ.');
     } catch (e) {
       if (!stopRef.current) setError(toVietnamese(e?.message, '') || 'Không kết nối được máy chủ.');
@@ -117,6 +121,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     if (stopRef.current) return;
     if (!res?.ok || !res.data) {
       if (res?.code === 'NOT_PAYABLE_YET' || [400, 403, 404].includes(Number(res?.status))) {
+        haltedRef.current = true;
         stopPolling();
         if (alreadyPaidRef.current && !paidRef.current) {
           paidRef.current = true;
@@ -138,6 +143,14 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
       }
       return;
     }
+    // Đang dừng vì "chưa tới bước thanh toán" mà socket báo đơn đổi trạng thái và hoá đơn đã đọc được:
+    // chạy lại vòng hỏi và tạo mã QR, không bắt khách bấm Thử lại.
+    if (haltedRef.current) {
+      haltedRef.current = false;
+      setError(null);
+      if (!qrRef.current) loadQr();
+      if (!timerRef.current) scheduleNextRef.current?.();
+    }
     // Chuyển thiếu: mã cũ đã dùng -> tạo mã mới cho phần còn lại (chặn gọi lặp cho cùng số tiền nếu lỗi).
     const cur = qrRef.current;
     const rem = Number(res.data.remaining_amount);
@@ -152,6 +165,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
   useEffect(() => {
     if (!requestId || paused) return undefined;
     stopRef.current = false;
+    haltedRef.current = false;
     paidRef.current = false;
     qrRef.current = null;
     creatingRef.current = false;
@@ -161,13 +175,15 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
 
     const scheduleNext = () => {
       stopPolling();
-      if (stopRef.current || paidRef.current) return;
+      if (stopRef.current || paidRef.current || haltedRef.current) return;
       const delay = isSocketConnected() ? POLL_CONNECTED_MS : POLL_FALLBACK_MS;
       timerRef.current = setTimeout(async () => {
+        timerRef.current = null;
         await tick();
         scheduleNext();
       }, delay);
     };
+    scheduleNextRef.current = scheduleNext;
 
     const onSocketEvent = (ev) => {
       if (stopRef.current || paidRef.current) return;
@@ -182,6 +198,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     tick().then(scheduleNext);
     return () => {
       stopRef.current = true;
+      scheduleNextRef.current = null;
       stopPolling();
       offStatus();
       offUpdated();
@@ -215,12 +232,13 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
   const retry = () => {
     setError(null);
     lastPartialRemainingRef.current = null;
+    setBillError(null);
+    // Bỏ cờ dừng rồi chạy lại đúng vòng hỏi (scheduleNext tự hẹn tiếp sau mỗi lượt).
+    haltedRef.current = false;
     loadQr();
-    if (!timerRef.current && !paidRef.current) {
+    if (!timerRef.current && !paidRef.current && !stopRef.current) {
       tick().then(() => {
-        if (!stopRef.current && !paidRef.current && !timerRef.current) {
-          timerRef.current = setTimeout(tick, isSocketConnected() ? POLL_CONNECTED_MS : POLL_FALLBACK_MS);
-        }
+        if (!timerRef.current) scheduleNextRef.current?.();
       });
     }
   };
