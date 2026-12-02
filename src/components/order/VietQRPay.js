@@ -10,6 +10,10 @@ import { toVietnamese } from '../../utils/viText';
 const POLL_FALLBACK_MS = 5000;
 const POLL_CONNECTED_MS = 12000;
 const DONE_STATUSES = ['PAID', 'NOTHING_TO_PAY'];
+const TERMINAL_BILL_STATUSES = [400, 403, 404];
+
+export const isTerminalPaymentResponse = (res) =>
+  res?.code === 'NOT_PAYABLE_YET' || TERMINAL_BILL_STATUSES.includes(Number(res?.status));
 
 // Ảnh QR thật từ backend: tự phát hiện .svg vs .png/.jpg và fallback sang <Image> nếu SvgUri lỗi.
 function QrImage({ uri, size }) {
@@ -61,15 +65,24 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
   const qrRef = useRef(null);
   const creatingRef = useRef(false);
   const stopRef = useRef(false);
+  const pollHaltedRef = useRef(false);
+  const pollSeqRef = useRef(0);
   const timerRef = useRef(null);
   const alreadyPaidRef = useRef(false);
   const lastPartialRemainingRef = useRef(null);
   const onPaidRef = useRef(onPaid);
   onPaidRef.current = onPaid;
 
-  const stopPolling = useCallback(() => {
+  const clearPollTimer = useCallback(() => {
     if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
   }, []);
+
+  // Dừng hẳn vòng polling (khi đơn chưa tới bước thanh toán, lỗi cuối 400/403/404, hoặc đã thanh toán).
+  const stopPolling = useCallback(() => {
+    pollHaltedRef.current = true;
+    pollSeqRef.current += 1;
+    clearPollTimer();
+  }, [clearPollTimer]);
 
   // Tạo (hoặc lấy lại) mã QR. Có cờ chống tạo trùng khi vòng hỏi hoá đơn gọi lại liên tục.
   const loadQr = useCallback(async () => {
@@ -95,7 +108,15 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
         setError(null);
         return;
       } // để vòng hỏi hoá đơn xác nhận
-      if (res?.code === 'NOT_PAYABLE_YET') { stopPolling(); setError('Đơn chưa đến bước thanh toán.'); return; }
+      if (isTerminalPaymentResponse(res)) {
+        stopPolling();
+        setError(
+          res?.code === 'NOT_PAYABLE_YET'
+            ? 'Đơn chưa đến bước thanh toán.'
+            : (toVietnamese(res?.message, '') || 'Không thể tạo mã thanh toán cho đơn này.'),
+        );
+        return;
+      }
       setError(toVietnamese(res?.message, '') || 'Không kết nối được máy chủ.');
     } catch (e) {
       if (!stopRef.current) setError(toVietnamese(e?.message, '') || 'Không kết nối được máy chủ.');
@@ -103,7 +124,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
       creatingRef.current = false;
       if (!stopRef.current) setCreating(false);
     }
-  }, [requestId]);
+  }, [requestId, stopPolling]);
 
   const tick = useCallback(async () => {
     if (!requestId || stopRef.current || paidRef.current) return;
@@ -116,7 +137,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     }
     if (stopRef.current) return;
     if (!res?.ok || !res.data) {
-      if (res?.code === 'NOT_PAYABLE_YET' || [400, 403, 404].includes(Number(res?.status))) {
+      if (isTerminalPaymentResponse(res)) {
         stopPolling();
         if (alreadyPaidRef.current && !paidRef.current) {
           paidRef.current = true;
@@ -147,11 +168,35 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     }
   }, [requestId, loadQr, stopPolling]);
 
+  const scheduleNext = useCallback(() => {
+    clearPollTimer();
+    if (stopRef.current || paidRef.current || pollHaltedRef.current) return;
+    const delay = isSocketConnected() ? POLL_CONNECTED_MS : POLL_FALLBACK_MS;
+    timerRef.current = setTimeout(async () => {
+      timerRef.current = null;
+      if (stopRef.current || paidRef.current || pollHaltedRef.current) return;
+      const seq = pollSeqRef.current;
+      await tick();
+      if (pollSeqRef.current === seq) scheduleNext();
+    }, delay);
+  }, [clearPollTimer, tick]);
+
+  const startPolling = useCallback(() => {
+    pollHaltedRef.current = false;
+    const seq = ++pollSeqRef.current;
+    clearPollTimer();
+    if (stopRef.current || paidRef.current) return;
+    tick().then(() => {
+      if (pollSeqRef.current === seq) scheduleNext();
+    });
+  }, [clearPollTimer, tick, scheduleNext]);
+
   // Một vòng cho mỗi đơn: tạo mã QR 1 lần, nghe sự kiện socket để xác nhận tức thì,
   // và poll dự phòng (12s khi socket kết nối, 5s khi mất kết nối) tới khi PAID / NOTHING_TO_PAY.
   useEffect(() => {
     if (!requestId || paused) return undefined;
     stopRef.current = false;
+    pollHaltedRef.current = false;
     paidRef.current = false;
     qrRef.current = null;
     creatingRef.current = false;
@@ -159,34 +204,32 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     lastPartialRemainingRef.current = null;
     setQr(null); setBill(null); setError(null); setBillError(null); setAlreadyPaid(false); setCreating(false);
 
-    const scheduleNext = () => {
-      stopPolling();
-      if (stopRef.current || paidRef.current) return;
-      const delay = isSocketConnected() ? POLL_CONNECTED_MS : POLL_FALLBACK_MS;
-      timerRef.current = setTimeout(async () => {
-        await tick();
-        scheduleNext();
-      }, delay);
-    };
-
     const onSocketEvent = (ev) => {
       if (stopRef.current || paidRef.current) return;
       if (ev?.request_id != null && String(ev.request_id) === String(requestId)) {
-        tick();
+        if (pollHaltedRef.current) {
+          setBillError(null);
+          lastPartialRemainingRef.current = null;
+        }
+        startPolling();
+        if (!qrRef.current && !alreadyPaidRef.current) {
+          setError(null);
+          loadQr();
+        }
       }
     };
     const offStatus = subscribeSocketEvent('request:status', onSocketEvent);
     const offUpdated = subscribeSocketEvent('request:updated', onSocketEvent);
 
     loadQr();
-    tick().then(scheduleNext);
+    startPolling();
     return () => {
       stopRef.current = true;
       stopPolling();
       offStatus();
       offUpdated();
     };
-  }, [requestId, paused, loadQr, tick, stopPolling]);
+  }, [requestId, paused, loadQr, startPolling, stopPolling]);
 
   const copyText = async (field, val) => {
     const str = String(val ?? '');
@@ -212,18 +255,14 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     }
   };
 
-  const retry = () => {
+  const retry = useCallback(() => {
+    if (stopRef.current || paidRef.current) return;
     setError(null);
+    setBillError(null);
     lastPartialRemainingRef.current = null;
+    startPolling();
     loadQr();
-    if (!timerRef.current && !paidRef.current) {
-      tick().then(() => {
-        if (!stopRef.current && !paidRef.current && !timerRef.current) {
-          timerRef.current = setTimeout(tick, isSocketConnected() ? POLL_CONNECTED_MS : POLL_FALLBACK_MS);
-        }
-      });
-    }
-  };
+  }, [loadQr, startPolling]);
 
   if (!requestId) return <Text style={{ color: C.muted, textAlign: 'center' }}>Đơn chưa đồng bộ với hệ thống, chưa tạo được mã QR.</Text>;
 

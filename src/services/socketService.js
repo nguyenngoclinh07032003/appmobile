@@ -1,10 +1,34 @@
 import { io } from 'socket.io-client';
 import { SOCKET_BASE_URL, SOCKET_PATH } from '../constants/config';
 
+const RECONNECT_BASE_MS = 2000;
+const RECONNECT_MAX_MS = 30000;
+const AUTH_FALLBACK_MIN_MS = 10000;
+
 let socket = null;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+let sawSessionExpired = false;
 const eventListeners = new Map();
 // Phòng đơn đang mở (đếm tham chiếu): server không nhớ phòng của socket cũ nên mỗi lần kết nối lại phải xin vào lại.
 const joinedRequestCounts = new Map();
+
+const clearReconnectTimer = () => {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+};
+
+/**
+ * Tính thời gian chờ kết nối lại theo hàm mũ (2s, 4s, 8s, 16s, tối đa 30s) kèm jitter.
+ */
+export function computeReconnectDelay(attempt = 0, minMs = 0, random = Math.random) {
+  const safeAttempt = Math.max(0, Math.min(10, Number(attempt) || 0));
+  const base = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * (2 ** safeAttempt));
+  const jittered = Math.round(base * (0.85 + (typeof random === 'function' ? random() : Math.random()) * 0.3));
+  return Math.max(minMs, Math.min(RECONNECT_MAX_MS, jittered));
+}
 
 // Sự kiện server phát (backend/README.md, mục Realtime). Chỉ phát sau khi dữ liệu đã lưu DB.
 //  - notification:new   -> phòng riêng của tài khoản { type, title, body, icon, request_id }
@@ -30,12 +54,28 @@ const subscribeRoom = (requestId) => {
  *   nên sau khi app refresh token, lần kết nối kế tiếp tự dùng token mới. Mở lại app chưa có access token
  *   -> server từ chối -> 'auth_required' -> AppContext refresh token rồi reconnectSocket().
  */
-export function initSocket(getToken) {
+export function initSocket(getToken, options = {}) {
   if (socket) return socket;
   if (typeof getToken !== 'function') return null;
 
+  const ioFactory = typeof options.ioFactory === 'function' ? options.ioFactory : io;
+  const randomFn = typeof options.random === 'function' ? options.random : Math.random;
+
+  const scheduleReconnect = (minMs = 0) => {
+    if (!socket || socket.connected || reconnectTimer) return;
+    const currentSocket = socket;
+    const delay = computeReconnectDelay(reconnectAttempts, minMs, randomFn);
+    reconnectAttempts += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (socket === currentSocket && socket && !socket.connected) {
+        socket.connect();
+      }
+    }, delay);
+  };
+
   try {
-    socket = io(SOCKET_BASE_URL, {
+    socket = ioFactory(SOCKET_BASE_URL, {
       path: SOCKET_PATH,
       transports: ['websocket', 'polling'],
       auth: (cb) => cb({ token: getToken() || '' }),
@@ -48,6 +88,9 @@ export function initSocket(getToken) {
     });
 
     socket.on('connect', () => {
+      clearReconnectTimer();
+      reconnectAttempts = 0;
+      sawSessionExpired = false;
       joinedRequestCounts.forEach((count, reqId) => {
         if (count > 0) subscribeRoom(reqId);
       });
@@ -56,20 +99,58 @@ export function initSocket(getToken) {
 
     socket.on('disconnect', (reason) => {
       notifyListeners('connection_change', { connected: false, reason });
-      // Server chủ động ngắt (sau session:expired): socket.io không tự kết nối lại -> cần refresh token.
-      if (reason === 'io server disconnect') notifyListeners('auth_required', { reason });
+      if (reason === 'io server disconnect') {
+        const expired = sawSessionExpired;
+        sawSessionExpired = false;
+        if (expired) {
+          // Server chủ động ngắt sau session:expired -> cần refresh token; đặt lịch dự phòng nếu refresh lỗi tạm thời.
+          scheduleReconnect(AUTH_FALLBACK_MIN_MS);
+          notifyListeners('auth_required', { reason, code: 'SESSION_EXPIRED' });
+        } else {
+          // Server ngắt không kèm session:expired (vd. Redis lỗi > 5 phút / restart) -> tự kết nối lại.
+          scheduleReconnect();
+        }
+      }
     });
 
-    // Server từ chối lúc bắt tay (token hết hạn / sai): socket.io KHÔNG tự thử lại -> AppContext refresh token rồi reconnectSocket().
+    // Server từ chối lúc bắt tay: socket.io KHÔNG tự thử lại với PacketType.CONNECT_ERROR.
     socket.on('connect_error', (error) => {
       const code = error?.data?.code;
-      if (code === 'UNAUTHENTICATED') notifyListeners('auth_required', { code });
-      else console.warn(`[Socket.IO] Lỗi kết nối: ${error.message}`);
+      const rawStatus = error?.data?.status;
+      const status = rawStatus !== undefined && rawStatus !== null && rawStatus !== '' ? Number(rawStatus) : NaN;
+      const isUnavailable =
+        code === 'SERVICE_UNAVAILABLE' ||
+        status === 503 ||
+        (Number.isFinite(status) && status >= 500);
+
+      if (isUnavailable) {
+        console.warn(`[Socket.IO] Máy chủ tạm thời gián đoạn (${code || status || error.message}), sẽ thử kết nối lại.`);
+        scheduleReconnect();
+        return;
+      }
+
+      // Mọi lỗi xác thực lúc bắt tay (không phải 503/5xx) -> kích hoạt refresh token + lịch dự phòng nếu refresh lỗi.
+      const isServerHandshakeError = Boolean(error?.data) && (Boolean(code) || Number.isFinite(status));
+      if (isServerHandshakeError) {
+        scheduleReconnect(AUTH_FALLBACK_MIN_MS);
+        notifyListeners('auth_required', {
+          code: code || 'UNAUTHENTICATED',
+          ...(Number.isFinite(status) ? { status } : {}),
+        });
+        return;
+      }
+
+      console.warn(`[Socket.IO] Lỗi kết nối: ${error.message}`);
+      if (socket && socket.active === false) {
+        scheduleReconnect();
+      }
     });
 
-    // session:expired không xử lý riêng: server ngắt kết nối ngay sau đó -> nhánh 'io server disconnect' ở trên.
     SERVER_EVENTS.forEach((evt) => {
-      socket.on(evt, (data) => notifyListeners(evt, data));
+      socket.on(evt, (data) => {
+        if (evt === 'session:expired') sawSessionExpired = true;
+        notifyListeners(evt, data);
+      });
     });
 
     return socket;
@@ -81,6 +162,8 @@ export function initSocket(getToken) {
 
 // Kết nối lại sau khi app đã refresh token (auth là hàm nên tự lấy token mới).
 export function reconnectSocket() {
+  clearReconnectTimer();
+  sawSessionExpired = false;
   if (socket && !socket.connected) socket.connect();
 }
 
@@ -179,6 +262,9 @@ function notifyListeners(event, data) {
  * Ngắt kết nối socket (khi đăng xuất)
  */
 export function disconnectSocket() {
+  clearReconnectTimer();
+  reconnectAttempts = 0;
+  sawSessionExpired = false;
   joinedRequestCounts.clear();
   if (socket) {
     try {
