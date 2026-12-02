@@ -2,6 +2,7 @@
   "expo": {
     "name": "Thợ Minh Đức",
     "slug": "tho-minh-duc-app",
+    "owner": "hrmssteam",
     "version": "3.0.8",
     "orientation": "portrait",
     "icon": "./assets/app-icon.png",
@@ -14,7 +15,6 @@
     },
     "android": {
       "package": "com.hrmss.thominhduc",
-      "versionCode": 4,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",

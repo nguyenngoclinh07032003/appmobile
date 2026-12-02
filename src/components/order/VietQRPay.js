@@ -68,6 +68,10 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
   const pollHaltedRef = useRef(false);
   const pollSeqRef = useRef(0);
   const timerRef = useRef(null);
+  // Lỗi cuối (chưa tới bước thanh toán / 400 / 403 / 404): dừng hẳn vòng hỏi cho tới khi người dùng bấm Thử lại.
+  const haltedRef = useRef(false);
+  // Hàm hẹn lượt hỏi kế tiếp của vòng hiện tại (gán trong useEffect) để retry() khởi động lại đúng vòng.
+  const scheduleNextRef = useRef(null);
   const alreadyPaidRef = useRef(false);
   const lastPartialRemainingRef = useRef(null);
   const onPaidRef = useRef(onPaid);
@@ -108,6 +112,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
         setError(null);
         return;
       } // để vòng hỏi hoá đơn xác nhận
+<<<<<<< HEAD
       if (isTerminalPaymentResponse(res)) {
         stopPolling();
         setError(
@@ -117,6 +122,9 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
         );
         return;
       }
+=======
+      if (res?.code === 'NOT_PAYABLE_YET') { haltedRef.current = true; stopPolling(); setError('Đơn chưa đến bước thanh toán.'); return; }
+>>>>>>> 51c8892f6e7dae80dbf208bcfccc7c8bc4d587bb
       setError(toVietnamese(res?.message, '') || 'Không kết nối được máy chủ.');
     } catch (e) {
       if (!stopRef.current) setError(toVietnamese(e?.message, '') || 'Không kết nối được máy chủ.');
@@ -137,7 +145,12 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     }
     if (stopRef.current) return;
     if (!res?.ok || !res.data) {
+<<<<<<< HEAD
       if (isTerminalPaymentResponse(res)) {
+=======
+      if (res?.code === 'NOT_PAYABLE_YET' || [400, 403, 404].includes(Number(res?.status))) {
+        haltedRef.current = true;
+>>>>>>> 51c8892f6e7dae80dbf208bcfccc7c8bc4d587bb
         stopPolling();
         if (alreadyPaidRef.current && !paidRef.current) {
           paidRef.current = true;
@@ -158,6 +171,14 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
         try { onPaidRef.current?.(res.data); } catch (_e) { /* lỗi ở nơi gọi không làm hỏng màn QR */ }
       }
       return;
+    }
+    // Đang dừng vì "chưa tới bước thanh toán" mà socket báo đơn đổi trạng thái và hoá đơn đã đọc được:
+    // chạy lại vòng hỏi và tạo mã QR, không bắt khách bấm Thử lại.
+    if (haltedRef.current) {
+      haltedRef.current = false;
+      setError(null);
+      if (!qrRef.current) loadQr();
+      if (!timerRef.current) scheduleNextRef.current?.();
     }
     // Chuyển thiếu: mã cũ đã dùng -> tạo mã mới cho phần còn lại (chặn gọi lặp cho cùng số tiền nếu lỗi).
     const cur = qrRef.current;
@@ -196,7 +217,11 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
   useEffect(() => {
     if (!requestId || paused) return undefined;
     stopRef.current = false;
+<<<<<<< HEAD
     pollHaltedRef.current = false;
+=======
+    haltedRef.current = false;
+>>>>>>> 51c8892f6e7dae80dbf208bcfccc7c8bc4d587bb
     paidRef.current = false;
     qrRef.current = null;
     creatingRef.current = false;
@@ -204,6 +229,21 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     lastPartialRemainingRef.current = null;
     setQr(null); setBill(null); setError(null); setBillError(null); setAlreadyPaid(false); setCreating(false);
 
+<<<<<<< HEAD
+=======
+    const scheduleNext = () => {
+      stopPolling();
+      if (stopRef.current || paidRef.current || haltedRef.current) return;
+      const delay = isSocketConnected() ? POLL_CONNECTED_MS : POLL_FALLBACK_MS;
+      timerRef.current = setTimeout(async () => {
+        timerRef.current = null;
+        await tick();
+        scheduleNext();
+      }, delay);
+    };
+    scheduleNextRef.current = scheduleNext;
+
+>>>>>>> 51c8892f6e7dae80dbf208bcfccc7c8bc4d587bb
     const onSocketEvent = (ev) => {
       if (stopRef.current || paidRef.current) return;
       if (ev?.request_id != null && String(ev.request_id) === String(requestId)) {
@@ -225,6 +265,7 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     startPolling();
     return () => {
       stopRef.current = true;
+      scheduleNextRef.current = null;
       stopPolling();
       offStatus();
       offUpdated();
@@ -260,9 +301,22 @@ export function VietQRPay({ requestId, onPaid, size = 220, paused = false }) {
     setError(null);
     setBillError(null);
     lastPartialRemainingRef.current = null;
+<<<<<<< HEAD
     startPolling();
     loadQr();
   }, [loadQr, startPolling]);
+=======
+    setBillError(null);
+    // Bỏ cờ dừng rồi chạy lại đúng vòng hỏi (scheduleNext tự hẹn tiếp sau mỗi lượt).
+    haltedRef.current = false;
+    loadQr();
+    if (!timerRef.current && !paidRef.current && !stopRef.current) {
+      tick().then(() => {
+        if (!timerRef.current) scheduleNextRef.current?.();
+      });
+    }
+  };
+>>>>>>> 51c8892f6e7dae80dbf208bcfccc7c8bc4d587bb
 
   if (!requestId) return <Text style={{ color: C.muted, textAlign: 'center' }}>Đơn chưa đồng bộ với hệ thống, chưa tạo được mã QR.</Text>;
 

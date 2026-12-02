@@ -38,6 +38,31 @@ export function computeReconnectDelay(attempt = 0, minMs = 0, random = Math.rand
 //  - session:expired    -> token hết hạn / đăng xuất / bị khóa; server ngắt kết nối ngay sau đó
 const SERVER_EVENTS = ['notification:new', 'request:status', 'request:updated', 'technician:location', 'session:expired'];
 
+// Kết nối lại thủ công khi server từ chối tạm thời (503): 2s, 4s, 8s... tối đa 30s, có jitter để
+// không dồn mọi máy kết nối lại cùng một lúc sau sự cố Redis.
+const MANUAL_RECONNECT_BASE_MS = 2000;
+const MANUAL_RECONNECT_MAX_MS = 30000;
+let manualReconnectTimer = null;
+let manualReconnectAttempt = 0;
+
+function clearManualReconnect() {
+  if (manualReconnectTimer) {
+    clearTimeout(manualReconnectTimer);
+    manualReconnectTimer = null;
+  }
+}
+
+function scheduleManualReconnect() {
+  if (manualReconnectTimer || !socket) return;
+  const exp = Math.min(MANUAL_RECONNECT_MAX_MS, MANUAL_RECONNECT_BASE_MS * 2 ** manualReconnectAttempt);
+  const delay = Math.round(exp / 2 + Math.random() * (exp / 2));
+  manualReconnectAttempt += 1;
+  manualReconnectTimer = setTimeout(() => {
+    manualReconnectTimer = null;
+    if (socket && !socket.connected && !socket.active) socket.connect();
+  }, delay);
+}
+
 const subscribeRoom = (requestId) => {
   if (!socket || !requestId) return;
   const key = String(requestId);
@@ -88,9 +113,14 @@ export function initSocket(getToken, options = {}) {
     });
 
     socket.on('connect', () => {
+<<<<<<< HEAD
       clearReconnectTimer();
       reconnectAttempts = 0;
       sawSessionExpired = false;
+=======
+      clearManualReconnect();
+      manualReconnectAttempt = 0;
+>>>>>>> 51c8892f6e7dae80dbf208bcfccc7c8bc4d587bb
       joinedRequestCounts.forEach((count, reqId) => {
         if (count > 0) subscribeRoom(reqId);
       });
@@ -99,6 +129,7 @@ export function initSocket(getToken, options = {}) {
 
     socket.on('disconnect', (reason) => {
       notifyListeners('connection_change', { connected: false, reason });
+<<<<<<< HEAD
       if (reason === 'io server disconnect') {
         const expired = sawSessionExpired;
         sawSessionExpired = false;
@@ -144,6 +175,30 @@ export function initSocket(getToken, options = {}) {
       if (socket && socket.active === false) {
         scheduleReconnect();
       }
+=======
+      // Server chủ động ngắt (sau session:expired): socket.io không tự kết nối lại -> cần refresh token.
+      if (reason === 'io server disconnect') {
+        notifyListeners('auth_required', { reason });
+        scheduleManualReconnect();
+      }
+    });
+
+    // Server từ chối lúc bắt tay thì socket.io KHÔNG tự thử lại (socket.active = false):
+    //  - SERVICE_UNAVAILABLE (Redis/DB chập): tự hẹn kết nối lại có backoff, không bắt đăng nhập lại.
+    //  - mã khác (UNAUTHENTICATED, token hết hạn / bị thu hồi...): AppContext refresh token rồi reconnectSocket().
+    // Lỗi mạng (không có data.code) thì socket.io tự thử lại; nếu vì lý do nào đó không tự thử lại thì cũng hẹn lại.
+    socket.on('connect_error', (error) => {
+      const code = error?.data?.code;
+      if (code && code !== 'SERVICE_UNAVAILABLE') {
+        notifyListeners('auth_required', { code });
+        // Dự phòng: AppContext chỉ refresh tối đa 1 lần / 10 giây và bỏ qua khi getMe lỗi mạng,
+        // nên vẫn hẹn thử lại (có backoff) để socket không nằm chết; đăng xuất thì disconnectSocket() hủy hẹn.
+        scheduleManualReconnect();
+        return;
+      }
+      console.warn(`[Socket.IO] Lỗi kết nối${code ? ` (${code})` : ''}: ${error?.message}`);
+      if (!socket?.active) scheduleManualReconnect();
+>>>>>>> 51c8892f6e7dae80dbf208bcfccc7c8bc4d587bb
     });
 
     SERVER_EVENTS.forEach((evt) => {
@@ -262,9 +317,14 @@ function notifyListeners(event, data) {
  * Ngắt kết nối socket (khi đăng xuất)
  */
 export function disconnectSocket() {
+<<<<<<< HEAD
   clearReconnectTimer();
   reconnectAttempts = 0;
   sawSessionExpired = false;
+=======
+  clearManualReconnect();
+  manualReconnectAttempt = 0;
+>>>>>>> 51c8892f6e7dae80dbf208bcfccc7c8bc4d587bb
   joinedRequestCounts.clear();
   if (socket) {
     try {
