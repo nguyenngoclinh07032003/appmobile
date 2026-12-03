@@ -116,6 +116,8 @@ function PartnerMarqueeRow({ items, direction = 'right', duration = 22000 }) {
 
 export default function HomeScreen() {
   const { s, a, d, nav, ui: u } = useApp();
+  // Vừa đăng nhập, chưa có dữ liệu đầu tiên: hiện khung chờ thay vì "0 điểm / Thêm địa chỉ" (dễ tưởng mất dữ liệu).
+  const loadingFirst = s.customerSynced === false;
   const [commit, setCommit] = useState(null);
   const [tip, setTip] = useState(null);
   // Mẹo -> dịch vụ liên quan trong danh mục backend (tìm theo từ khóa trong tên, không viết cứng mã dịch vụ).
@@ -157,7 +159,9 @@ export default function HomeScreen() {
           <AppIcon name="map-pin" size={16} color="#fff" strokeWidth={2.2} />
           <View style={{ flex: 1, marginLeft: 8 }}>
             <Text style={st.addrLabel}>Địa chỉ phục vụ</Text>
-            <Text style={st.addrText} numberOfLines={1}>{d.address ? d.address.full : 'Thêm địa chỉ của bạn'}</Text>
+            {loadingFirst
+              ? <View style={st.skelAddr} accessibilityLabel="Đang tải địa chỉ" />
+              : <Text style={st.addrText} numberOfLines={1}>{d.address ? d.address.full : 'Thêm địa chỉ của bạn'}</Text>}
           </View>
           <AppIcon name="chevron-right" size={18} color="rgba(255,255,255,0.75)" strokeWidth={2.2} />
         </Tap>
@@ -179,7 +183,9 @@ export default function HomeScreen() {
           },
         ].map((x, i) => (
           <Tap key={x.label} style={[st.stat, i > 0 && st.statBorder]} onPress={x.onPress}>
-            <Text style={st.statValue}>{x.value}</Text>
+            {loadingFirst
+              ? <View style={st.skelStat} accessibilityLabel={`Đang tải ${x.label}`} />
+              : <Text style={st.statValue}>{x.value}</Text>}
             <Text style={st.statLabel}>{x.label}</Text>
           </Tap>
         ))}
@@ -385,6 +391,8 @@ export const st = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center' },
   statBorder: { borderLeftWidth: 1, borderLeftColor: C.line },
   statValue: { fontSize: 17, fontWeight: '800', color: C.ink },
+  skelStat: { width: 34, height: 18, borderRadius: 6, backgroundColor: C.line, marginBottom: 3 },
+  skelAddr: { width: '70%', height: 14, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.35)', marginTop: 4 },
   statLabel: { fontSize: 11, color: C.muted, marginTop: 3, fontWeight: '600' },
   activeCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, borderColor: C.line, backgroundColor: C.card },
   activeCode: { fontSize: 12, fontWeight: '800', color: C.ink2 },

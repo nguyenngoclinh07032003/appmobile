@@ -1939,12 +1939,141 @@ export function AppProvider({ children }) {
           const remoteAddrs = okItems(addrRes)
             ? addrRes.data.items.map(mapBackendAddressToApp).filter(Boolean)
             : null;
-          // Thông tin thợ thật của các đơn đã có thợ (tên, SĐT, điểm): GET /customer/requests/:id/tracking.
+          const remoteEmailVerified =
+            verRes.ok && verRes.data
+              ? Boolean(verRes.data.email_verified)
+              : null;
+          const loyalty = loyaltyRes.ok ? loyaltyRes.data : null;
+          const wallet = okItems(walletRes);
+          const catalog = catalogRes.ok ? catalogRes.data : null;
+
+          const curAuthBeforeUp = stateRef.current?.auth;
+          const syncedAuth =
+            curAuthBeforeUp &&
+            (!acc?.id || String(curAuthBeforeUp.id) === String(acc.id))
+              ? upsertBackendAccount({
+                  ...curAuthBeforeUp,
+                  name: serverName,
+                  phone: meRes.ok ? serverPhone : curAuthBeforeUp.phone ?? acc.phone,
+                  email: serverEmail,
+                  emailVerified:
+                    remoteEmailVerified !== null
+                      ? remoteEmailVerified
+                      : curAuthBeforeUp.emailVerified,
+                })
+              : null;
+
+          // Dùng chung cho lần hiển thị đầu và lần ghi cuối của đợt đồng bộ.
+          const resolveAddresses = (p) => {
+            const prevAddrById = new Map((p.addresses || []).map((ad) => [ad.id, ad]));
+            const genderMap = p.addressGenderMap || {};
+            const nextAddresses =
+              remoteAddrs !== null
+                ? remoteAddrs.map((ad) => ({
+                    ...ad,
+                    gender:
+                      genderMap[String(ad.dbAddressId)] ||
+                      genderMap[ad.id] ||
+                      prevAddrById.get(ad.id)?.gender ||
+                      ad.gender ||
+                      "Nam",
+                  }))
+                : p.addresses;
+            const defaultAddr =
+              nextAddresses.find((x) => x.isDefault) ||
+              nextAddresses[0] ||
+              null;
+            const nextSelectedId = nextAddresses.some(
+              (x) => x.id === p.selectedAddressId,
+            )
+              ? p.selectedAddressId
+              : defaultAddr?.id || null;
+            return { nextAddresses, nextSelectedId };
+          };
+          const profilePatch = (p) => ({
+            user: {
+              ...(p.user || {}),
+              name: serverName,
+              phone: meRes.ok
+                ? serverPhone
+                : (p.user?.phone ?? acc.phone ?? ""),
+              email: serverEmail,
+            },
+          });
+          const rewardsPatch = (ordersForHistory) => ({
+            ...(loyalty
+              ? {
+                  points: Number(loyalty.points) || 0,
+                  lifetimePoints: Number(loyalty.lifetime_points) || 0,
+                  pointHistory: (loyalty.history || [])
+                    .map((h) => mapPointHistory(h, ordersForHistory))
+                    .filter(Boolean),
+                }
+              : {}),
+            ...(wallet
+              ? { myVouchers: wallet.map(mapWalletVoucher).filter(Boolean) }
+              : {}),
+            ...(catalog
+              ? {
+                  publicVouchers: (catalog.public_vouchers || [])
+                    .map(mapPublicVoucher)
+                    .filter(Boolean),
+                  redeemOptions: (catalog.redeem_options || [])
+                    .map(mapRedeemOption)
+                    .filter(Boolean),
+                }
+              : {}),
+          });
+
           const rawRequests = okItems(reqRes);
+          // Đơn trên máy lúc bắt đầu đồng bộ (để biết đơn nào vừa đổi trạng thái).
+          const localOrdersAtStart = stateRef.current?.orders || [];
+          // Đơn đã xong / huỷ được bỏ qua chi tiết lần này -> lần ghi cuối giữ bản đã tải đủ trên máy.
+          const keepLocalDetailIds = new Set();
+
+          // Hiện ngay phần đã có (hồ sơ, địa chỉ, điểm, mã giảm giá, danh sách đơn) TRƯỚC khi tải chi tiết từng đơn.
+          // Trước đây mọi thứ đợi tải xong chi tiết + hoá đơn + ảnh của tất cả đơn (~4 giây trên production),
+          // trong lúc đó Trang chủ hiện 0 điểm / 0 đơn / "Thêm địa chỉ".
+          // Danh sách đơn chỉ ghi khi máy chưa có đơn nào (vừa đăng nhập), để không đè bản đầy đủ đang có.
+          const firstPaint = { prevOrders: null };
+          const firstOrders =
+            rawRequests && localOrdersAtStart.length === 0
+              ? rawRequests
+                  .map((r) => mapBackendCustomerRequestToOrder(r, serverPhone || acc.phone))
+                  .filter(Boolean)
+                  .map((o) => ({ ...o, customerAccountId: acc.id || o.customerAccountId || null }))
+              : null;
+          up((p) => {
+            if (!isSameAccount(p)) return {};
+            const { nextAddresses, nextSelectedId } = resolveAddresses(p);
+            const useFirstOrders = Boolean(firstOrders) && (p.orders || []).length === 0;
+            if (useFirstOrders) firstPaint.prevOrders = p.orders || [];
+            return {
+              ...profilePatch(p),
+              ...(syncedAuth ? { auth: syncedAuth } : {}),
+              addresses: nextAddresses,
+              selectedAddressId: nextSelectedId,
+              ...(useFirstOrders ? { orders: firstOrders } : {}),
+              ...rewardsPatch(useFirstOrders ? firstOrders : p.orders || []),
+              customerSynced: true,
+            };
+          });
+
+          // Thông tin thợ thật của các đơn đã có thợ (tên, SĐT, điểm): GET /customer/requests/:id/tracking.
           if (rawRequests) {
             const isFinished = (r) =>
               r.request_status === "COMPLETED" ||
               String(r.request_status || "").startsWith("CANCELLED");
+            // Đơn đã xong / huỷ chỉ tải chi tiết, thợ, ảnh khi khách mở đơn (ensureOrderHydrated), trừ khi đơn vừa
+            // đổi trạng thái trong phiên này (vd. đang làm -> hoàn thành) thì tải luôn như trước.
+            const localStatusById = new Map(
+              localOrdersAtStart.map((o) => [String(o.dbRequestId), o.backendStatus]),
+            );
+            const loadDeep = (r) => {
+              if (!isFinished(r)) return true;
+              const prevStatus = localStatusById.get(String(r.request_id));
+              return Boolean(prevStatus && prevStatus !== r.request_status);
+            };
             // Đơn đã xong / huỷ đã tải đủ ở lần trước (cùng trạng thái & phiên bản cache mới): dùng lại, không gọi API.
             const cached = (r) => {
               const c = isFinished(r)
@@ -1997,7 +2126,8 @@ export function AppProvider({ children }) {
                 (r) =>
                   r.request_id &&
                   r.request_status !== "RECEIVED" &&
-                  !cached(r),
+                  !cached(r) &&
+                  loadDeep(r),
               )
               .slice(0, 25);
             const needTech = prioritySorted
@@ -2005,9 +2135,15 @@ export function AppProvider({ children }) {
                 (r) =>
                   r.request_status !== "RECEIVED" &&
                   !String(r.request_status || "").startsWith("CANCELLED") &&
-                  !cached(r),
+                  !cached(r) &&
+                  loadDeep(r),
               )
               .slice(0, 20);
+            // Đơn đã xong / huỷ bỏ qua chi tiết: hoá đơn vẫn tải (số tiền trên danh sách đơn cần), phần còn lại
+            // giữ bản đã tải trên máy nếu có.
+            prioritySorted
+              .filter((r) => r.request_id && !loadDeep(r) && !cached(r)?._detailLoaded)
+              .forEach((r) => keepLocalDetailIds.add(String(r.request_id)));
             // Hoá đơn thật (tiền phải trả, đã trả, giảm giá, phí kiểm tra): GET /customer/requests/:id/bill.
             const needBill = prioritySorted
               .filter((r) => r.request_status !== "RECEIVED" && !cached(r))
@@ -2049,7 +2185,7 @@ export function AppProvider({ children }) {
             const needPhotos = prioritySorted
               .filter((r) => {
                 const st = String(r.request_status || "").toUpperCase();
-                return r.request_id && !st.startsWith("CANCEL") && (!cached(r) || !r._evidence || !r._evidenceFetched);
+                return r.request_id && !st.startsWith("CANCEL") && loadDeep(r) && (!cached(r) || !r._evidence || !r._evidenceFetched);
               })
               .slice(0, 25);
             const photoLists = await Promise.all(
@@ -2133,6 +2269,27 @@ export function AppProvider({ children }) {
                   _detailLoaded: Boolean(r._detailLoaded),
                 });
               });
+            // Đơn đã xong / huỷ không tải chi tiết: chỉ ghi nhớ hoá đơn (bản nhẹ) để lần đồng bộ sau khỏi tải lại.
+            // Chi tiết đầy đủ tải khi khách mở đơn; cùng quy tắc không ghi nhớ đơn huỷ còn nợ phí kiểm tra.
+            rawRequests
+              .filter((r) => {
+                if (!isFinished(r) || !r.bill || r._detailLoaded || cached(r)) return false;
+                if (String(r.request_status || "").toUpperCase().startsWith("CANCELLED")) {
+                  const due = Number(r.bill?.bill?.amount_due) || 0;
+                  const ps = String(r.bill?.payment_status || "").toUpperCase();
+                  if (due > 0 && !["PAID", "NOTHING_TO_PAY"].includes(ps)) return false;
+                }
+                return true;
+              })
+              .forEach((r) => {
+                finishedOrderCache.current.set(String(r.request_id), {
+                  cacheVer: 7,
+                  status: r.request_status,
+                  updatedAt: r.updated_at || null,
+                  bill: r.bill,
+                  light: true,
+                });
+              });
           }
           const remoteOrders = rawRequests
             ? rawRequests
@@ -2153,57 +2310,22 @@ export function AppProvider({ children }) {
                   };
                 })
                 .filter(Boolean)
-            : null;
-          const remoteEmailVerified =
-            verRes.ok && verRes.data
-              ? Boolean(verRes.data.email_verified)
-              : null;
-          const loyalty = loyaltyRes.ok ? loyaltyRes.data : null;
-          const wallet = okItems(walletRes);
-          const catalog = catalogRes.ok ? catalogRes.data : null;
-
-          const curAuthBeforeUp = stateRef.current?.auth;
-          const syncedAuth =
-            curAuthBeforeUp &&
-            (!acc?.id || String(curAuthBeforeUp.id) === String(acc.id))
-              ? upsertBackendAccount({
-                  ...curAuthBeforeUp,
-                  name: serverName,
-                  phone: meRes.ok ? serverPhone : curAuthBeforeUp.phone ?? acc.phone,
-                  email: serverEmail,
-                  emailVerified:
-                    remoteEmailVerified !== null
-                      ? remoteEmailVerified
-                      : curAuthBeforeUp.emailVerified,
+                .map((o) => {
+                  // Đơn đã xong / huỷ không tải chi tiết lần này: giữ bản đã tải đủ trên máy (khách đã mở đơn),
+                  // chỉ cập nhật hoá đơn mới nhất -> bản tóm tắt của danh sách không ghi đè mất thợ, quy trình, ảnh.
+                  if (!keepLocalDetailIds.has(String(o.dbRequestId))) return o;
+                  const lo = (stateRef.current?.orders || []).find(
+                    (x) => String(x.dbRequestId) === String(o.dbRequestId),
+                  );
+                  if (!lo?._detailHydrated || lo.backendStatus !== o.backendStatus) return o;
+                  return { ...lo, ...(o.bill ? { bill: o.bill } : {}) };
                 })
-              : null;
+            : null;
 
           up((p) => {
             if (!isSameAccount(p)) return {};
             syncSeqRef.current += 1;
-            const prevAddrById = new Map((p.addresses || []).map((ad) => [ad.id, ad]));
-            const genderMap = p.addressGenderMap || {};
-            const nextAddresses =
-              remoteAddrs !== null
-                ? remoteAddrs.map((ad) => ({
-                    ...ad,
-                    gender:
-                      genderMap[String(ad.dbAddressId)] ||
-                      genderMap[ad.id] ||
-                      prevAddrById.get(ad.id)?.gender ||
-                      ad.gender ||
-                      "Nam",
-                  }))
-                : p.addresses;
-            const defaultAddr =
-              nextAddresses.find((x) => x.isDefault) ||
-              nextAddresses[0] ||
-              null;
-            const nextSelectedId = nextAddresses.some(
-              (x) => x.id === p.selectedAddressId,
-            )
-              ? p.selectedAddressId
-              : defaultAddr?.id || null;
+            const { nextAddresses, nextSelectedId } = resolveAddresses(p);
             const remoteWithAcc = remoteOrders
               ? remoteOrders.map((o) => {
                   const matchedAddr = !o.address?.gender
@@ -2231,12 +2353,14 @@ export function AppProvider({ children }) {
                   };
                 })
               : null;
+            // Lần hiển thị đầu đã ghi bản tóm tắt: so sánh / gộp với danh sách TRƯỚC đó để không báo đổi trạng thái giả.
+            const prevOrders = firstPaint.prevOrders || p.orders;
             const nextOrdersRaw = remoteWithAcc
-              ? mergeBackendOrdersWithLocal(p.orders, remoteWithAcc)
+              ? mergeBackendOrdersWithLocal(prevOrders, remoteWithAcc)
               : p.orders;
             // Báo khách khi trạng thái đơn đổi (thợ nhận, thợ trả việc / hết hạn -> điều phối lại, chờ thanh toán, hoàn thành...).
             const { orders: nextOrders, notifs: detectedNotifs } = remoteWithAcc
-              ? detectCustomerStatusChanges(p.orders, nextOrdersRaw)
+              ? detectCustomerStatusChanges(prevOrders, nextOrdersRaw)
               : { orders: nextOrdersRaw, notifs: [] };
             const notifItems = okItems(notifRes);
             // Server vừa gửi thông báo cho đúng đơn đó (≤ 2 phút) thì không tạo thêm bản trên máy (tránh trùng).
@@ -2273,18 +2397,12 @@ export function AppProvider({ children }) {
             );
             const nextAuth = syncedAuth || p.auth;
             return {
-              user: {
-                ...(p.user || {}),
-                name: serverName,
-                phone: meRes.ok
-                  ? serverPhone
-                  : (p.user?.phone ?? acc.phone ?? ""),
-                email: serverEmail,
-              },
+              ...profilePatch(p),
               ...(nextAuth ? { auth: nextAuth } : {}),
               addresses: nextAddresses,
               selectedAddressId: nextSelectedId,
               orders: nextOrders,
+              customerSynced: true,
               ...(notifItems
                 ? {
                     notifications: [
@@ -2312,28 +2430,7 @@ export function AppProvider({ children }) {
                       ].slice(0, 50),
                     }
                   : {}),
-              ...(loyalty
-                ? {
-                    points: Number(loyalty.points) || 0,
-                    lifetimePoints: Number(loyalty.lifetime_points) || 0,
-                    pointHistory: (loyalty.history || [])
-                      .map((h) => mapPointHistory(h, nextOrders))
-                      .filter(Boolean),
-                  }
-                : {}),
-              ...(wallet
-                ? { myVouchers: wallet.map(mapWalletVoucher).filter(Boolean) }
-                : {}),
-              ...(catalog
-                ? {
-                    publicVouchers: (catalog.public_vouchers || [])
-                      .map(mapPublicVoucher)
-                      .filter(Boolean),
-                    redeemOptions: (catalog.redeem_options || [])
-                      .map(mapRedeemOption)
-                      .filter(Boolean),
-                  }
-                : {}),
+              ...rewardsPatch(nextOrders),
             };
           });
           setTimeout(() => {
@@ -2349,16 +2446,36 @@ export function AppProvider({ children }) {
         }
       } else if (acc.role === "tech") {
         try {
-          if (opts?.refreshLocation || Date.now() - lastLocationPingRef.current >= LOCATION_PING_MS) {
-            await pingTechLocation({
-              force: Boolean(opts?.refreshLocation),
-              timeoutMs: 3500,
-            }).catch(() => null);
-          }
+          // Lấy GPS song song với tải việc: trước đây chờ GPS xong (tối đa 3,5 giây) mới tải danh sách việc.
+          // Chỉ danh sách việc mới (server lọc trong 20 km theo vị trí thợ) chờ GPS thêm tối đa 0,8 giây;
+          // GPS về muộn hơn thì tải lại riêng danh sách việc ở nền khi đợt này xong.
+          const locationPromise =
+            opts?.refreshLocation || Date.now() - lastLocationPingRef.current >= LOCATION_PING_MS
+              ? pingTechLocation({
+                  force: Boolean(opts?.refreshLocation),
+                  timeoutMs: 3500,
+                }).catch(() => null)
+              : null;
+          let locationSettled = !locationPromise;
+          if (locationPromise) locationPromise.finally(() => { locationSettled = true; });
+          const waitLocationBriefly = locationPromise
+            ? Promise.race([locationPromise, new Promise((r) => setTimeout(r, 800))])
+            : Promise.resolve();
+          const openRequestsAfterLocation = waitLocationBriefly.then(() => {
+            const settledBeforeFetch = locationSettled;
+            return hrmssApi.getTechnicianOpenRequests().then((res) => {
+              if (!settledBeforeFetch && locationPromise) {
+                locationPromise.then((loc) => {
+                  if (loc?.ok && authTokens.get()) syncRef.current?.(acc, true, { ordersOnly: true });
+                });
+              }
+              return res;
+            });
+          });
           const [jobsRes, openRes, techMatRes, notifRes, profRes, reviewRes] =
             await Promise.all([
               hrmssApi.getTechnicianJobs("ALL"),
-              hrmssApi.getTechnicianOpenRequests(),
+              openRequestsAfterLocation,
               shouldFetchProfile ? hrmssApi.getTechnicianMaterials() : skippedRes,
               shouldFetchNotifications ? hrmssApi.getNotifications() : skippedRes,
               shouldFetchProfile ? hrmssApi.getTechnicianProfile() : skippedRes,
@@ -2616,6 +2733,10 @@ export function AppProvider({ children }) {
       }
     } finally {
       syncingRef.current = false;
+      // Đồng bộ lỗi / bị ngắt giữa chừng thì cũng tắt khung chờ, không để Trang chủ chờ mãi.
+      if (stateRef.current?.customerSynced === false) {
+        up((p) => (p.customerSynced === false && isSameAccount(p) ? { customerSynced: true } : {}));
+      }
       const queued = pendingForceSyncRef.current;
       if (queued) {
         pendingForceSyncRef.current = null;
@@ -3607,18 +3728,27 @@ export function AppProvider({ children }) {
       }));
       return true;
     },
-    ensureOrderHydrated: async (code, { force = false } = {}) => {
+    ensureOrderHydrated: async (code, { force = false, retried = false } = {}) => {
       if (!code || stateRef.current?.auth?.role !== "customer" || !authTokens.get()) return false;
       const o = (stateRef.current?.orders || []).find((x) => x.code === code);
       if (!o?.dbRequestId || (!force && o._detailHydrated)) return false;
       const seqBefore = syncSeqRef.current;
-      const [detRes, photoRes, billRes] = await Promise.all([
+      // Đơn đã xong / huỷ không còn tải thông tin thợ lúc đồng bộ -> tải khi mở đơn (đơn chưa có thợ thì bỏ qua).
+      const needTracking =
+        !o.tech?.code &&
+        !["pending", "cancelled"].includes(o.status) &&
+        o.backendStatus !== "RECEIVED";
+      const [detRes, photoRes, billRes, trackRes] = await Promise.all([
         hrmssApi.getCustomerRequestDetail(o.dbRequestId).catch(() => null),
         hrmssApi.listRequestPhotos(o.dbRequestId).catch(() => null),
         (!force && o.bill) ? Promise.resolve(null) : hrmssApi.getBill(o.dbRequestId).catch(() => null),
+        needTracking ? hrmssApi.getRequestTracking(o.dbRequestId).catch(() => null) : Promise.resolve(null),
       ]);
       if (!detRes?.ok && !photoRes?.ok && !billRes?.ok) return false;
-      if (syncSeqRef.current !== seqBefore) return false;
+      // Một lần đồng bộ chen vào giữa chừng: tải lại 1 lần (trước đây bỏ luôn -> màn chi tiết thiếu dữ liệu).
+      if (syncSeqRef.current !== seqBefore) {
+        return retried ? false : a.ensureOrderHydrated(code, { force, retried: true });
+      }
       const baseReq = {
         request_id: o.dbRequestId,
         request_code: o.code,
@@ -3639,6 +3769,11 @@ export function AppProvider({ children }) {
           ? mergeCustomerRequestDetail(baseReq, detRes.data)
           : baseReq;
       if (billRes?.ok && billRes.data?.bill) mergedReq.bill = billRes.data;
+      if (trackRes?.ok && trackRes.data?.technician) mergedReq.technician = trackRes.data.technician;
+      if (trackRes?.ok && Array.isArray(trackRes.data?.support_technicians)) {
+        mergedReq.support_technicians = trackRes.data.support_technicians;
+      }
+      if (trackRes?.ok && trackRes.data?.journey) mergedReq.journey = trackRes.data.journey;
       const photoRows = photoRes?.ok
         ? photoRes.data?.items ||
           photoRes.data?.attachments ||
@@ -6526,6 +6661,8 @@ export function AppProvider({ children }) {
           auth: account,
           role: account.role,
           orders: [],
+          // Trang chủ hiện khung chờ (không hiện số 0) tới khi đồng bộ có dữ liệu đầu tiên.
+          customerSynced: false,
           user: {
             name: account.name || "",
             phone: account.phone || "",
@@ -6578,6 +6715,7 @@ export function AppProvider({ children }) {
           auth: res.account,
           role: res.account.role,
           orders: [],
+          customerSynced: false,
           user: {
             name: res.account.name || "",
             username: res.account.username || "",
@@ -6595,13 +6733,14 @@ export function AppProvider({ children }) {
       });
       setStack([]);
       setTab(res.account.role === "tech" ? "tech-jobs" : "home");
-      await syncFromBackend(res.account, true);
+      // Báo ngay khi đăng nhập xong; dữ liệu hiện dần trong lúc đồng bộ (trước đây toast đợi tải hết ~4 giây).
       ui.toast(
         res.account.role === "tech"
           ? "Đăng nhập ứng dụng Thợ thành công"
           : "Đăng nhập thành công",
         "👋",
       );
+      await syncFromBackend(res.account, true);
       return res;
     },
     register: async (payload) => {
@@ -6708,6 +6847,7 @@ export function AppProvider({ children }) {
           auth: res.account,
           role: res.account.role,
           orders: [],
+          customerSynced: false,
           user: {
             name: res.account.name || "",
             username: res.account.username || "",
