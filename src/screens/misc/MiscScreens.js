@@ -2672,6 +2672,135 @@ export function OrderScreen({ params }) {
 
             <View style={{ paddingHorizontal: 16 }}>
         {o.kind !== 'warranty' && o.kind !== 'followup' && o.status !== 'cancelled' ? (() => {
+          const isNotStarted = Boolean(winfo.notStarted || winfo.reason === 'WARRANTY_NOT_STARTED');
+          const isActivePending = Boolean(winfo.pending && winfo.stillValid);
+          const hasServicePeriod = o.status === 'done' && winfo.totalDays > 0 && !winfo.noWarranty;
+          const statusMeta = winfo.ok
+            ? { label: 'Còn hiệu lực', fg: C.greenInk, bg: C.greenSoft, accent: C.green, icon: 'shield-check' }
+            : isNotStarted
+              ? { label: 'Chờ kích hoạt', fg: C.primary, bg: C.primarySoft, accent: C.primary, icon: 'clock' }
+              : winfo.openCode
+                ? { label: 'Đang bảo hành', fg: C.goldInk, bg: C.goldSoft, accent: C.gold, icon: 'wrench' }
+                : winfo.isCutoff
+                  ? { label: 'Quá giờ ngày cuối', fg: C.redInk, bg: C.redSoft, accent: C.red, icon: 'alert-triangle' }
+                  : winfo.noWarranty
+                    ? { label: 'Không áp dụng', fg: C.muted, bg: C.surface, accent: null, icon: 'info' }
+                    : winfo.pending
+                      ? { label: 'Chưa bắt đầu', fg: C.primary, bg: C.primarySoft, accent: C.primary, icon: 'clock' }
+                      : { label: 'Hết hiệu lực', fg: C.muted, bg: C.surface, accent: null, icon: 'shield-alert' };
+          const displayStartMs = winfo.startsAt || o.warrantyStartAt || o.doneAt;
+          const displayEndMs = winfo.until || o.warrantyEndAt;
+          const daysLeftDisplay = (winfo.ok || isActivePending || isNotStarted) ? (winfo.daysLeft ?? winfo.totalDays) : 0;
+          const ratio = winfo.totalDays > 0 ? Math.max(0, Math.min(1, daysLeftDisplay / winfo.totalDays)) : 0;
+          const showCertBtn = hasServicePeriod;
+          const showRequestBtn = o.status === 'done' && !winfo.openCode && !winfo.noWarranty && (winfo.ok || winfo.isCutoff || isNotStarted);
+          return (
+            <Card
+              style={[
+                { marginTop: 12, backgroundColor: C.card, borderColor: C.line },
+                statusMeta.accent && { borderLeftWidth: 3.5, borderLeftColor: statusMeta.accent },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                <IconBox
+                  icon={statusMeta.icon}
+                  size={40}
+                  bg={statusMeta.bg}
+                  color={statusMeta.fg}
+                  radius={13}
+                />
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={[mx.tlTitle, { flex: 1, marginBottom: 0 }]}>
+                      {winfo.totalDays > 0
+                        ? `Bảo hành ${winfo.totalDays} ngày${o.customerTierLabel ? ` · Hạng ${o.customerTierLabel}` : ''}`
+                        : 'Chính sách bảo hành'}
+                    </Text>
+                    <Badge text={statusMeta.label} fg={statusMeta.fg} bg={statusMeta.bg} />
+                  </View>
+                  <Text style={[ui.meta, { marginTop: 4, lineHeight: 18 }, winfo.ok && { color: C.greenInk, fontWeight: '700' }]}>
+                    {winfo.text}
+                  </Text>
+                </View>
+              </View>
+
+              {hasServicePeriod ? (
+                <View style={{ marginTop: 10, padding: 10, borderRadius: R.sm, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <Text style={[ui.meta, { color: C.ink2, flex: 1 }]}>
+                      Hiệu lực: {displayStartMs ? fmtDate(displayStartMs) : '—'} → {displayEndMs ? fmtDate(displayEndMs) : '—'}
+                    </Text>
+                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: winfo.ok ? C.greenInk : isNotStarted ? C.primary : C.ink2 }}>
+                      {daysLeftDisplay}/{winfo.totalDays} ngày
+                    </Text>
+                  </View>
+                  <Progress
+                    value={ratio}
+                    color={winfo.ok ? C.green : isNotStarted ? C.primary : isActivePending ? C.gold : C.muted}
+                    style={{ marginTop: 6, height: 5 }}
+                  />
+                </View>
+              ) : null}
+
+              {winfo.noWorkingDaysLeft ? (
+                <View style={{ marginTop: 10, padding: 10, borderRadius: R.sm, backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.redBorder }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.redInk, lineHeight: 18 }}>
+                    Không còn ngày làm việc trong thời hạn, vui lòng gọi hotline {winfo.supportHotline || HOTLINE} để được hỗ trợ tiếp nhận bảo hành.
+                  </Text>
+                </View>
+              ) : null}
+
+              {(showCertBtn || showRequestBtn) ? (
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+                  {showCertBtn ? (
+                    <Btn
+                      title="Phiếu bảo hành điện tử"
+                      variant="outline"
+                      small
+                      style={{ flex: 1 }}
+                      onPress={() => setShowCertificate(true)}
+                    />
+                  ) : null}
+                  {showRequestBtn ? (
+                    <Btn
+                      title="Yêu cầu bảo hành"
+                      variant={(winfo.ok || winfo.isCutoff) ? 'primary' : 'soft'}
+                      small
+                      style={{ flex: 1 }}
+                      onPress={() => {
+                        if (winfo.ok || winfo.isCutoff) {
+                          requestWarranty();
+                          return;
+                        }
+                        u.dialog({
+                          icon: 'clock',
+                          title: 'Bảo hành chờ kích hoạt',
+                          message: `${winfo.text}${displayStartMs ? `\n\nThời gian hiệu lực: ${fmtDate(displayStartMs)}${displayEndMs ? ` – ${fmtDate(displayEndMs)}` : ''}.` : ''}\nNếu thiết bị gặp sự cố khẩn cấp ngay sau khi sửa, vui lòng gọi tổng đài ${HOTLINE} để được hỗ trợ ngay.`,
+                          actions: [
+                            { label: 'Đã hiểu', variant: 'ghost' },
+                            { label: `Gọi tổng đài ${HOTLINE}`, onPress: u.call },
+                          ],
+                        });
+                      }}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+
+              {winfo.openCode ? (
+                <Btn
+                  title={`Xem đơn bảo hành ${winfo.openCode}`}
+                  variant="soft"
+                  small
+                  style={{ marginTop: 10 }}
+                  onPress={() => openRelatedOrder(winfo.openCode)}
+                />
+              ) : null}
+            </Card>
+          );
+        })() : null}
+
+        {o.kind !== 'warranty' && o.kind !== 'followup' && o.status !== 'cancelled' ? (() => {
           const matWarranties = (o.materialWarranties && o.materialWarranties.length)
             ? o.materialWarranties
             : extractMaterialWarrantiesFromQuotations(o.quotations || []);

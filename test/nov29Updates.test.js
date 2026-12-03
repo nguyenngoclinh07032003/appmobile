@@ -98,7 +98,8 @@ test('ProcedureServices, TechScreens, MiscScreens, AppContext có đủ các tí
   assert.match(ctxSrc, /loadCustomerOrderProcedure:/);
   assert.match(ctxSrc, /ev\?\.type === "PROCEDURE_STEP_UPDATED"/);
   assert.match(ctxSrc, /QUOTATION_DUPLICATE/);
-  assert.match(ctxSrc, /if \(isSocketConnected\(\) && o\.tracking\) return;/);
+  // Chỉ bỏ qua poll GET /tracking khi socket đang kết nối VÀ đã có toạ độ thực (lat/lng) của thợ.
+  assert.match(ctxSrc, /if \(isSocketConnected\(\) && o\.tracking\?\.lat != null && o\.tracking\?\.lng != null\) return;/);
   assert.doesNotMatch(ctxSrc, /billJobIds\.map\(\(id\) =>\s*hrmssApi\.getTechnicianJobBill/);
 });
 
