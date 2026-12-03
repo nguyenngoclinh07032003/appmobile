@@ -19,6 +19,7 @@ import {
 } from '../../components';
 import { pickImage, validateVietnamesePhone, validateStreetAddress, validateContactName, sanitizeVnPhoneInput } from '../../utils';
 import { getCheckInLocation, geocodeAddress } from '../../utils/geo';
+import { primaryImagePath, toServiceImageUrl } from '../../utils/serviceImage';
 import {
   nextDays, minSelectableMinute, defaultSelectableMinute, MAX_DAY_MINUTE, LEAD_MINUTES, SLOT_STEP_MINUTES,
 } from '../../utils/dateTime';
@@ -96,7 +97,8 @@ export function DetailScreen({ params }) {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 24 }}>
         <View>
-          <Media item={service} height={260} />
+          {/* Ảnh chính trong images[] của API chi tiết; chưa tải xong thì dùng ảnh đại diện của danh sách. */}
+          <Media item={service} height={260} uri={toServiceImageUrl(primaryImagePath(detail?.images))} />
           <View style={bx.floatBar}>
             <IconBtn icon="chevron-left" onPress={nav.back} style={bx.floatBtn} label="Quay lại" />
             <IconBtn icon="shopping-cart" badge={d.cartCount} onPress={() => nav.push('cart')} style={bx.floatBtn} label="Giỏ hàng" />

@@ -1,11 +1,12 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Modal, TextInput, ScrollView, Platform, Animated, Easing, KeyboardAvoidingView,
+  View, Text, TouchableOpacity, StyleSheet, Modal, TextInput, ScrollView, Platform, Animated, Easing, KeyboardAvoidingView, Image,
 } from 'react-native';
 import { C, R, shadow, toneOf, STATUS_META, grad } from '../../theme';
 import { formatVND, discountOf, isEstimate, isClean, durationText } from '../../constants/data';
 import { formatMinutesToSlotStr } from '../../utils/dateTime';
 import { useApp } from '../../context';
+import { toServiceImageUrl } from '../../utils/serviceImage';
 import { AppIcon, resolveIconColor } from './AppIcon';
 
 const webTapStyle = Platform.select({
@@ -553,9 +554,26 @@ export function Price({ value, old, size = 15, row }) {
 }
 
 // ------------------------------------------------------------------ Service visuals
-export function Media({ item, height, width, radius = 0, iconSize }) {
+// Ảnh dịch vụ: uri truyền vào (màn chi tiết) hoặc item.imagePath (ảnh đại diện web quản trị tải lên).
+// Không có ảnh hoặc tải ảnh lỗi -> nền màu + icon danh mục như trước.
+export function Media({ item, height, width, radius = 0, iconSize, uri }) {
   const tone = toneOf(item?.category);
   const emblemSize = height >= 180 ? 116 : height >= 100 ? 68 : 42;
+  const imageUri = uri || toServiceImageUrl(item?.imagePath);
+  const [failedUri, setFailedUri] = useState(null);
+  if (imageUri && failedUri !== imageUri) {
+    return (
+      <View style={{ height, width: width || '100%', borderRadius: radius, backgroundColor: tone.bg, overflow: 'hidden' }}>
+        <Image
+          source={{ uri: imageUri }}
+          style={{ width: '100%', height: '100%' }}
+          resizeMode="cover"
+          accessibilityLabel={item?.name ? `Ảnh ${item.name}` : 'Ảnh dịch vụ'}
+          onError={() => setFailedUri(imageUri)}
+        />
+      </View>
+    );
+  }
   return (
     <View
       style={[

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { AppIcon } from '../../components';
+import { AppIcon, Media } from '../../components';
 import { ALL_SERVICES, CATEGORIES, SERVICES, catLabel, catIcon, formatVND } from '../../constants/data';
 import { useApp } from '../../context';
 import { C, grad } from '../../theme';
@@ -23,9 +23,14 @@ function ActionButton({ title, onPress, secondary = false }) {
 function ServiceTile({ service, onPress }) {
   return (
     <Pressable onPress={onPress} style={styles.serviceTile} accessibilityRole="button">
-      <View style={[styles.serviceIcon, { backgroundColor: C.primarySoft }]}>
-        <AppIcon icon={catIcon(service.category)} size={23} color={C.primary} />
-      </View>
+      {/* Dịch vụ có ảnh (web quản trị tải lên) thì hiện ảnh; chưa có ảnh thì giữ icon danh mục như cũ. */}
+      {service.imagePath ? (
+        <Media item={service} width={40} height={40} radius={13} />
+      ) : (
+        <View style={[styles.serviceIcon, { backgroundColor: C.primarySoft }]}>
+          <AppIcon icon={catIcon(service.category)} size={23} color={C.primary} />
+        </View>
+      )}
       <Text style={styles.serviceName} numberOfLines={2}>{service.name}</Text>
       <Text style={styles.servicePrice}>Từ {formatVND(service.price)}</Text>
       <View style={styles.serviceLink}><Text style={styles.serviceLinkText}>Tìm hiểu</Text><AppIcon icon="chevron-right" size={13} color={C.primary} /></View>

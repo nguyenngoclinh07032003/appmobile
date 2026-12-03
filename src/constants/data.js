@@ -1,4 +1,5 @@
 // Danh mục dịch vụ của app (giá được ghi đè bằng giá backend khi đồng bộ; điểm đánh giá lấy từ API, không lưu ở đây)
+// File này KHÔNG import gì: test so khớp công thức của backend (backend/test) chép riêng file này ra để chạy.
 // Danh mục dịch vụ: nạp từ backend (GET /service-categories) bằng syncCatalogFromBackend. id = "c<category_id>".
 export const CATEGORIES = [];
 
@@ -682,6 +683,9 @@ export const syncCatalogFromBackend = ({ categories = null, services = null, mat
         price: Number(r.base_price) || 0,
         kind: kindFromName(name),
         icon: r.category_icon || r.category_type_icon || 'wrench',
+        // Ảnh đại diện web quản trị đã tải lên (đường dẫn server "/api/v1/media/..."; Media ghép domain khi hiển thị).
+        // null -> thẻ dịch vụ hiện icon danh mục như cũ.
+        imagePath: typeof r.primary_image_url === 'string' && r.primary_image_url ? r.primary_image_url : null,
         warrantyDays,
         warranty: formatWarrantyTag(warrantyDays),
       };
