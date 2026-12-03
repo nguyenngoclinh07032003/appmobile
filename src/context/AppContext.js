@@ -2326,6 +2326,7 @@ export function AppProvider({ children }) {
             if (!isSameAccount(p)) return {};
             syncSeqRef.current += 1;
             const { nextAddresses, nextSelectedId } = resolveAddresses(p);
+            const genderMap = p.addressGenderMap || {};
             const remoteWithAcc = remoteOrders
               ? remoteOrders.map((o) => {
                   const matchedAddr = !o.address?.gender
