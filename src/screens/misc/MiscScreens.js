@@ -790,7 +790,7 @@ export function OrderScreen({ params }) {
               Theo dõi thực hiện
             </Text>
             {active && activeTab !== 'tracking' ? (
-              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.primary }} />
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: o.status === 'quoted' && o.quote ? C.gold : C.primary }} />
             ) : null}
           </View>
           {activeTab === 'tracking' ? <View style={mx.dmxTabIndicator} /> : null}
@@ -810,8 +810,10 @@ export function OrderScreen({ params }) {
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
                     activeOpacity={0.7}
                   >
-                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.primary }}>Theo dõi tiến độ</Text>
-                    <AppIcon name="chevron-right" size={14} color={C.primary} strokeWidth={2.3} />
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: o.status === 'quoted' && o.quote ? C.goldInk : C.primary }}>
+                      {o.status === 'quoted' && o.quote ? 'Xem báo giá' : 'Theo dõi tiến độ'}
+                    </Text>
+                    <AppIcon name="chevron-right" size={14} color={o.status === 'quoted' && o.quote ? C.goldInk : C.primary} strokeWidth={2.3} />
                   </Tap>
                 ) : null}
               </View>
@@ -833,630 +835,69 @@ export function OrderScreen({ params }) {
               ) : null}
             </View>
 
-            <View style={{ paddingHorizontal: 16 }}>
-
-        {/* ===== Khối thanh toán nổi bật ngay đầu màn hình khi chờ thanh toán ===== */}
-        {o.status === 'pending_payment' && !isPaid(o) && o.kind !== 'warranty' && o.kind !== 'followup' ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: isQRPayment(o) ? C.primary : C.gold }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                <AppIcon name={isQRPayment(o) ? 'qr-code' : 'banknote'} size={18} color={isQRPayment(o) ? C.primary : C.gold} strokeWidth={2.3} />
-                <Text style={{ fontWeight: '800', fontSize: 14.5, color: isQRPayment(o) ? C.primary : C.goldInk, flex: 1 }}>
-                  Hoá đơn cần thanh toán: {formatVND(amountRemaining(o))}
-                </Text>
-              </View>
-              <Badge text={isQRPayment(o) ? 'VietQR 24/7' : 'Tiền mặt'} fg={isQRPayment(o) ? C.primary : C.goldInk} bg={isQRPayment(o) ? C.primarySoft : C.goldSoft} />
-            </View>
-
-            {isQRPayment(o) ? (
-              <View style={{ alignItems: 'center', marginTop: 4 }}>
-                <Text style={{ fontSize: 12.5, color: C.ink2, marginBottom: 10, lineHeight: 18, textAlign: 'center' }}>
-                  Quét mã VietQR dưới đây để chuyển khoản trực tiếp vào hệ thống Minh Đức (thợ KHÔNG thu tiền mặt). Khi nhận đủ tiền, đơn sẽ tự chuyển sang Hoàn thành & kích hoạt Bảo hành điện tử.
-                </Text>
-                <VietQRPay requestId={o.dbRequestId} paused={!screenActive} onPaid={() => a.confirmPayment(o.code, 'webhook')} />
-                {!o.bill?.cashClaimPending ? (
-                  <View style={{ width: '100%', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <Text style={{ flex: 1, fontSize: 12, color: C.muted }}>Không chuyển khoản được?</Text>
-                    <Btn
-                      title="Đổi tiền mặt"
-                      small
-                      variant="soft"
-                      onPress={() => u.confirm(
-                        'Đổi sang tiền mặt?',
-                        'Thợ sẽ được mở lại quyền thu tiền mặt cho đơn này. Bạn có thể đổi lại sang VietQR bất cứ lúc nào khi chưa thanh toán.',
-                        () => callAction(a.switchPaymentMethod, o.code, 'CASH'),
-                      )}
-                    />
-                  </View>
-                ) : null}
-              </View>
-            ) : (
-              <View>
-                <Text style={{ fontSize: 12.5, color: C.ink2, lineHeight: 18 }}>
-                  {o.bill?.cashClaimPending
-                    ? 'Bạn đã báo trả tiền mặt. Đang chờ kỹ thuật viên xác nhận đã nhận đủ tiền để hoàn tất đơn & kích hoạt Bảo hành điện tử.'
-                    : `Vui lòng thanh toán trực tiếp ${formatVND(amountRemaining(o))} tiền mặt cho kỹ thuật viên tại nhà, hoặc bấm nút “Xác nhận đã trả tiền” ở thanh dưới cùng sau khi giao tiền.`}
-                </Text>
-                {!o.bill?.cashClaimPending ? (
-                  <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <Text style={{ flex: 1, fontSize: 12, color: C.muted }}>Muốn quét mã QR chuyển khoản?</Text>
-                    <Btn
-                      title="Đổi sang VietQR"
-                      small
-                      variant="primary"
-                      onPress={() => u.confirm(
-                        'Đổi sang VietQR?',
-                        'Thợ sẽ bị khoá quyền thu tiền mặt. Bạn vẫn có thể đổi lại sang tiền mặt nếu chuyển khoản gặp sự cố.',
-                        () => callAction(a.switchPaymentMethod, o.code, 'BANK_TRANSFER'),
-                      )}
-                    />
-                  </View>
-                ) : null}
-              </View>
-            )}
-          </Card>
-        ) : null}
-
-        {/* ===== Thợ đang cập nhật lại mức giá vật tư theo yêu cầu khách ===== */}
-        {o.status !== 'quoted' && o.quote?.isExternalFinalization && o.quote?.revisionRequested ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
-            <Text style={[mx.tlTitle, { color: C.goldInk }]}>Đang chờ thợ cập nhật lại mức giá vật tư</Text>
-            <Text style={{ color: C.ink2, marginTop: 4, fontSize: 13, lineHeight: 19 }}>
-              Bạn đã yêu cầu kiểm tra lại giá{o.quote.rejectReason ? `: “${o.quote.rejectReason}”` : '.'} Thợ sẽ gửi lại hoá đơn chi phí cuối để bạn xác nhận trước khi bàn giao.
-            </Text>
-          </Card>
-        ) : null}
-
-        {o.checkIn ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
-            <Text style={mx.tlTitle}>Xác nhận đến nơi tại nhà bạn</Text>
-            <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
-              {o.checkIn.label || 'Đã xác thực vị trí'}
-              {o.checkIn.at ? ` · ${fmtDateTime(o.checkIn.at)}` : ''}
-              {o.checkIn.lat != null ? ` · ${Number(o.checkIn.lat).toFixed(5)}, ${Number(o.checkIn.lng).toFixed(5)}` : ''}
-            </Text>
-          </Card>
-        ) : null}
-        {o.lateCompensation && (o.lateCompensation.tier !== 'ok' || lateDiscountAmount(o) > 0) ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
-            <Text style={[mx.tlTitle, { color: C.goldInk }]}>Bồi thường đến muộn</Text>
-            <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
-              {o.lateCompensation.minutesLate
-                ? `Thợ đến trễ ${o.lateCompensation.minutesLate} phút.`
-                : 'Thợ đến trễ so với giờ hẹn.'}
-              {lateDiscountAmount(o)
-                ? ` Đã trừ ${formatVND(lateDiscountAmount(o))} vào tổng thanh toán${o.lateCompensation.percent ? ` (${o.lateCompensation.percent}% phí nhân công)` : ''}.`
-                : ' Hệ thống đã ghi nhận (mức cảnh báo, chưa trừ tiền).'}
-              {o.lateCompensation.voucherCode ? ` Mã thêm: ${o.lateCompensation.voucherCode} (Quyền lợi).` : ''}
-            </Text>
-          </Card>
-        ) : null}
-        {acceptExpired ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.red }}>
-            <Text style={[mx.tlTitle, { color: C.redInk }]}>Đơn quá hạn tiếp nhận</Text>
-            <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
-              Chưa có thợ nhận đơn trong khung giờ {o.slot} ngày {o.dateLabel}. Vui lòng đổi giờ hẹn để hệ thống điều phối lại, hoặc gọi tổng đài {HOTLINE} để được hỗ trợ.
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-              {canEdit ? <Btn title="Đổi giờ hẹn" icon="calendar" small variant="primary" style={{ flex: 1 }} onPress={openEdit} /> : null}
-              <Btn title="Gọi tổng đài" icon="phone" small variant="soft" style={{ flex: 1 }} onPress={u.call} />
-            </View>
-          </Card>
-        ) : null}
-        {(o.releaseLog || []).length > 0 && o.status === 'pending' && !acceptExpired ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
-            <Text style={mx.tlTitle}>Đang điều phối lại thợ</Text>
-            <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
-              Thợ trước không thể tiếp tục (đã trả việc hoặc quá hạn xác nhận). Hệ thống đang điều phối thợ khác; kiểm tra thông báo để nhận mã giảm giá xin lỗi (nếu có).
-            </Text>
-          </Card>
-        ) : null}
-
-        {/* ===== Chờ Văn phòng thẩm định bảo hành ===== */}
-        {o.status === 'warranty_pending' ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text style={[mx.tlTitle, { color: C.goldInk }]}>Văn phòng đang thẩm định bảo hành</Text>
-            </View>
-            <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
-              Yêu cầu bảo hành đã được gửi. Văn phòng Minh Đức đang đối chiếu lỗi với nhật ký sửa chữa gốc và thời hạn bảo hành theo chính sách từng dịch vụ.
-            </Text>
-          </Card>
-        ) : null}
-
-        {/* ===== Thợ kết luận Ngoài phạm vi bảo hành -> Hướng giải quyết cho khách ===== */}
-        {(o.outOfWarranty || o.status === 'out_of_warranty') && o.status !== 'cancelled' ? (() => {
-          const oowEvidence = evidence.filter(
-            (e) => e?.uri && (e.isOowUpload || /^\[Ngoài bảo hành\]/i.test(String(e.note || '').trim())),
-          );
-          const canDiscussOrComplain = ['out_of_warranty', 'quoted'].includes(o.status);
-          return (
-            <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.red }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                  <AppIcon name="alert-triangle" size={18} color={C.red} strokeWidth={2.2} />
-                  <Text style={[mx.tlTitle, { color: C.redInk, marginBottom: 0, flex: 1 }]}>Ngoài phạm vi bảo hành</Text>
-                </View>
-                <Badge text="Chuyển sửa có phí" fg={C.redInk} bg={C.redSoft} />
-              </View>
-
-              <View style={{ marginTop: 8, padding: 10, borderRadius: R.sm, backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.redBorder }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: C.redInk }}>Lý do thợ thẩm định:</Text>
-                <Text style={{ fontSize: 13, color: C.ink, marginTop: 2, lineHeight: 19 }}>
-                  {o.outOfWarrantyReason || 'Thiết bị hư hỏng do ngoại lực / tác động bên ngoài, không thuộc phạm vi bảo hành miễn phí.'}
-                </Text>
-              </View>
-
-              {oowEvidence.length > 0 ? (
-                <View style={{ marginTop: 10 }}>
-                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.ink, marginBottom: 6 }}>
-                    Ảnh minh chứng tại chỗ ({oowEvidence.length})
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {oowEvidence.map((ev, idx) => (
-                      <Tap
-                        key={ev.id || `top_oow_${idx}`}
-                        style={mx.thumb}
-                        onPress={() => setPreviewOrderPhoto({ uri: ev.uri, title: ev.note || 'Ảnh minh chứng ngoài bảo hành' })}
-                        scaleTo={0.97}
-                      >
-                        <Image source={{ uri: ev.uri }} style={{ width: '100%', height: '100%' }} />
-                      </Tap>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-
-              <Text style={{ fontSize: 12.5, color: C.ink2, marginTop: 10, lineHeight: 19 }}>
-                {o.status === 'out_of_warranty'
-                  ? 'Hướng xử lý: Thợ đang lập báo giá sửa có phí. Khi nhận báo giá, bạn có toàn quyền Đồng ý sửa, Yêu cầu báo giá lại hoặc Từ chối & Huỷ đơn. Nếu không đồng ý kết luận ngoài bảo hành, vui lòng gọi tổng đài ngay khi thợ đang có mặt.'
-                  : o.status === 'quoted'
-                    ? 'Thợ đã gửi báo giá sửa có phí bên dưới. Vui lòng đối chiếu lý do, ảnh minh chứng và chọn Đồng ý, Báo giá lại hoặc Từ chối & Huỷ đơn.'
-                    : 'Đơn đã được chuyển sang sửa chữa dịch vụ có phí theo kết luận thẩm định tại chỗ.'}
-              </Text>
-
-              {canDiscussOrComplain ? (
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                  {o.tech?.phone ? (
-                    <Btn
-                      title="Gọi thợ trao đổi"
-                      icon="phone"
-                      variant="outline"
-                      small
-                      style={{ flex: 1 }}
-                      onPress={() => Linking.openURL(`tel:${String(o.tech.phone).replace(/\s+/g, '')}`).catch(() => { })}
-                    />
-                  ) : null}
-                  <Btn
-                    title="Khiếu nại / Tổng đài"
-                    icon="headphones"
-                    variant="dangerSoft"
-                    small
-                    style={{ flex: 1 }}
-                    onPress={u.call}
-                  />
-                </View>
-              ) : null}
-            </Card>
-          );
-        })() : null}
-
-        {/* ===== Yêu cầu hẹn tái khám ===== */}
-        {o.followUpRequested ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
-            <Text style={[mx.tlTitle, { color: C.primary }]}>KTV đã hẹn lịch tái khám</Text>
-            <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
-              Lý do: <Text style={{ fontWeight: '700' }}>{o.followUpReason || 'Chờ linh kiện phụ tùng'}</Text>. Quản lý kỹ thuật đang điều phối lịch hẹn quay lại sớm nhất.
-            </Text>
-            {(() => {
-              const childFu = (s.orders || []).find(
-                (x) =>
-                  x.kind === 'followup' &&
-                  (x.warrantyOf === o.code || (o.dbRequestId && String(x.originalRequestId) === String(o.dbRequestId))),
-              );
-              return childFu ? (
-                <Btn
-                  title={`Xem lịch hẹn tái khám ${childFu.code}`}
-                  icon="calendar"
-                  variant="soft"
-                  small
-                  style={{ marginTop: 10 }}
-                  onPress={() => openRelatedOrder(childFu.code)}
-                />
-              ) : null;
-            })()}
-          </Card>
-        ) : null}
-
-        {/* ===== Báo giá chờ duyệt (khách duyệt / từ chối hoặc nghiệm thu giá thực tế VT ngoài) ===== */}
-        {o.status === 'quoted' && o.quote ? (() => {
-          const isOnSite = Boolean(o.arrivedAt || o.checkIn || o.history?.some((h) => h.status === 'diagnosing'));
-          const isExternalFinalization = Boolean(o.quote.isExternalFinalization);
-          const lines = o.quote.lines || [];
-          const bookedIds = new Set((o.items || []).map((it) => String(it.id || it.service_id || it.key)));
-          const bookedNames = new Set(
-            (o.items || [])
-              .map((it) => String(it.name || it.service_name || getService(it.id)?.name || '').trim().toLowerCase())
-              .filter(Boolean)
-          );
-          const isBooked = (l) =>
-            Boolean(l.isOriginal) ||
-            (!l.matId &&
-              !l.isCustom &&
-              l.type !== 'part' &&
-              (bookedIds.has(String(l.key)) ||
-                bookedNames.has(String(l.name || '').trim().toLowerCase())));
-
-          const laborItems = lines.filter((l) => isBooked(l));
-          const extraLines = lines.filter((l) => !isBooked(l));
-          const partItems = extraLines.filter((l) => (l.type === 'part' || Boolean(l.matId)) && !l.isCustom);
-          const customItems = extraLines.filter((l) => l.isCustom || (l.type !== 'part' && !l.matId));
-          const prodDisc = Number(o.productDiscount) || 0;
-          const comboDisc = Number(o.comboDiscount) || 0;
-          const bookedBase =
-            o.quote.booked != null && Number(o.quote.booked) > 0
-              ? Number(o.quote.booked)
-              : bookedValue(o);
-          const goodsBase = o.goods || (bookedBase + prodDisc + comboDisc);
-          const priorApprovedExtra = Number(o.quote.priorApprovedExtra) || 0;
-          const effectivePriorExtra = o.quote.effectivePriorExtra ?? (
-            o.quote.includesPriorApprovedLines
-              ? (Number(o.quote.initialServiceDelta) || 0)
-              : priorApprovedExtra
-          );
-          const quoteIsOnSiteLike =
-            o.quote.quotationType === 'SUPPLEMENTAL' ||
-            Boolean(o.quote.includesPriorApprovedLines) ||
-            !lines.some((l) => l.isOriginal);
-          const lateDisc = lateDiscountAmount(o);
-          const rangeTotals = computeQuoteRangeTotals(lines, {
-            bookedBase,
-            priorApprovedExtra: effectivePriorExtra,
-            prodDisc,
-            comboDisc,
-            partDisc: partDisc || 0,
-            voucherDisc: o.voucherDiscount || 0,
-            lateDisc,
-            isOnSite: quoteIsOnSiteLike,
-          });
-          const isSupplementalQuote = o.quote.quotationType === 'SUPPLEMENTAL';
-          const suppPriorInitDelta = isSupplementalQuote ? (Number(o.quote.initialServiceDelta) || 0) : 0;
-          const initLaborNet = Math.max(
-            0,
-            laborItems.reduce((s, l) => s + (Number(l.price) || 0) * Math.max(1, Number(l.qty) || 1), 0) - prodDisc - comboDisc,
-          );
-          const initServiceDelta = !quoteIsOnSiteLike && laborItems.length > 0 ? (initLaborNet - bookedBase) : 0;
-          const hasRange = rangeTotals.hasEstimatedRange;
-          const extraMin = isSupplementalQuote
-            ? Math.max(0, rangeTotals.extraMin + suppPriorInitDelta)
-            : Math.max(0, rangeTotals.grossTotalMin - bookedBase);
-          const extraMax = isSupplementalQuote
-            ? Math.max(extraMin, rangeTotals.extraMax + suppPriorInitDelta)
-            : Math.max(extraMin, rangeTotals.grossTotalMax - bookedBase);
-          const netReductionMin = extraMax === 0 && rangeTotals.grossTotalMax < bookedBase
-            ? Math.max(0, bookedBase - rangeTotals.grossTotalMax)
-            : 0;
-          const netReductionMax = extraMax === 0 && rangeTotals.grossTotalMin < bookedBase
-            ? Math.max(netReductionMin, bookedBase - rangeTotals.grossTotalMin)
-            : 0;
-          const finalAfterQuote = rangeTotals.totalMax;
-
-          return (
-            <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: isExternalFinalization ? C.primary : C.gold }}>
-              <View style={{ marginBottom: 10, padding: 10, borderRadius: R.sm, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }}>
-                <Text style={{ fontSize: 12.5, fontWeight: '600', color: C.ink2, lineHeight: 18 }}>
-                  {isExternalFinalization
-                    ? 'Thợ đã cập nhật mức giá cuối cùng của vật tư thực tế. Vui lòng đối chiếu và bấm xác nhận để chốt tổng hoá đơn trước khi bàn giao thiết bị.'
-                    : o.outOfWarranty && !isSupplementalQuote
-                      ? 'Đơn được thợ thẩm định ngoài phạm vi bảo hành và gửi báo giá sửa có phí. Bạn có thể đồng ý để thợ sửa, yêu cầu báo giá lại hoặc từ chối & huỷ đơn nếu không muốn sửa.'
-                      : isOnSite && isSupplementalQuote
-                        ? 'Thợ đã kiểm tra thực tế và gửi báo giá phát sinh. Bạn có thể đồng ý để thực hiện thêm hoặc chỉ từ chối phần phát sinh này (đơn hàng vẫn tiếp tục phần đã đặt).'
-                        : isOnSite
-                          ? 'Thợ đã đến kiểm tra thực tế tại nhà bạn. Bạn có thể đồng ý để thợ sửa, yêu cầu báo giá lại hoặc từ chối (huỷ sau khi kiểm tra tại nhà có thể áp dụng phí kiểm tra theo chính sách hiện hành).'
-                          : 'Báo giá trước khi thợ xuất phát. Bạn đồng ý thì thợ mới đi. Huỷ lúc này hoàn toàn MIỄN PHÍ (0đ).'}
-                </Text>
-              </View>
-
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <Text style={[mx.tlTitle, { flex: 1 }]}>
-                  {isExternalFinalization
-                    ? 'Nghiệm thu vật tư phát sinh & Chi phí cuối cùng'
-                    : `Báo giá từ thợ ${o.tech?.name || 'kỹ thuật viên'}`}
-                </Text>
-                <Badge
-                  text={
-                    extraMax > 0
-                      ? `${hasRange ? 'Dự kiến ' : ''}${formatRangeVND(extraMin, extraMax, { prefix: '+' })}`
-                      : netReductionMax > 0
-                        ? `${hasRange ? 'Dự kiến giảm ' : 'Giảm '}${formatRangeVND(netReductionMin, netReductionMax)}`
-                        : 'Không phát sinh (0đ)'
-                  }
-                  fg={extraMax > 0 ? C.goldInk : C.greenInk}
-                  bg={extraMax > 0 ? C.goldSoft : C.greenSoft}
-                />
-              </View>
-
-              <SymptomBreakdownView
-                symptoms={o.quote.symptoms}
-                diagnosis={o.quote.diagnosis}
-                recommendation={o.quote.recommendation}
-                evidence={evidence}
-                initialAttachments={o.attachments}
-                defaultExpandFirst
-              />
-
-              {/* Danh sách dịch vụ ban đầu */}
-              <View style={{ marginTop: 12 }}>
-                <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginBottom: 4 }}>
-                  Dịch vụ kỹ thuật ban đầu ({laborItems.length})
-                </Text>
-                {laborItems.map((l, i) => (
-                  <View key={`labor_${l.name}_${i}`} style={{ flexDirection: 'row', paddingVertical: 4, justifyContent: 'space-between', alignItems: 'center' }}>
-                    <View style={{ flex: 1, paddingRight: 8 }}>
-                      <Text style={{ color: C.ink, fontWeight: '600', fontSize: 13.5 }} numberOfLines={2}>
-                        {l.name}
-                      </Text>
-                      <Text style={[ui.meta, { fontSize: 12 }]}>
-                        {formatVND(l.price)} x{l.qty} {l.unit || 'lần'}
+            {/* ===== Khối thanh toán nổi bật ngay đầu màn hình khi chờ thanh toán ===== */}
+            {o.status === 'pending_payment' && !isPaid(o) && o.kind !== 'warranty' && o.kind !== 'followup' ? (
+              <View style={{ paddingHorizontal: 16 }}>
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: isQRPayment(o) ? C.primary : C.gold }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <AppIcon name={isQRPayment(o) ? 'qr-code' : 'banknote'} size={18} color={isQRPayment(o) ? C.primary : C.gold} strokeWidth={2.3} />
+                      <Text style={{ fontWeight: '800', fontSize: 14.5, color: isQRPayment(o) ? C.primary : C.goldInk, flex: 1 }}>
+                        Hoá đơn cần thanh toán: {formatVND(amountRemaining(o))}
                       </Text>
                     </View>
-                    <Text style={{ fontWeight: '700', color: C.ink }}>{formatVND(l.price * l.qty)}</Text>
+                    <Badge text={isQRPayment(o) ? 'VietQR 24/7' : 'Tiền mặt'} fg={isQRPayment(o) ? C.primary : C.goldInk} bg={isQRPayment(o) ? C.primarySoft : C.goldSoft} />
                   </View>
-                ))}
-                {o.productDiscount ? (
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                    <Text style={[ui.meta, { fontSize: 13, color: C.green, flex: 1, paddingRight: 6 }]}>Giảm giá dịch vụ</Text>
-                    <Text style={[ui.meta, { fontSize: 13, fontWeight: '700', color: C.green }]}>-{formatVND(o.productDiscount)}</Text>
-                  </View>
-                ) : null}
-                {o.comboDiscount ? (
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                    <Text style={[ui.meta, { fontSize: 13, color: C.green, flex: 1, paddingRight: 6 }]}>Ưu đãi {o.comboLabel || 'gộp nhiều máy (-5%)'}</Text>
-                    <Text style={[ui.meta, { fontSize: 13, fontWeight: '700', color: C.green }]}>-{formatVND(o.comboDiscount)}</Text>
-                  </View>
-                ) : null}
-              </View>
 
-              {/* Danh sách vật tư / linh kiện & vật tư mua ngoài (kèm hoá đơn thợ chụp) */}
-              {(() => {
-                const quoteReceiptMatch = matchReceiptsToQuoteLines([...partItems, ...customItems], effectiveEvidence);
-                const { lineReceipts, unmatchedReceipts } = quoteReceiptMatch;
-                return (
-                  <>
-                    {partItems.length ? (
-                      <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line }}>
-                        <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginBottom: 4 }}>
-                          Linh kiện / Vật tư ({partItems.length})
-                        </Text>
-                        {partItems.map((l, i) => (
-                          <View key={`part_${l.name}_${i}`} style={{ paddingVertical: 4 }}>
-                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <View style={{ flex: 1, paddingRight: 8 }}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <Text style={{ color: C.ink, fontWeight: '600', fontSize: 13.5 }} numberOfLines={2}>{l.name}</Text>
-                                  <Badge text="Vật tư kho" fg={C.primary} bg={C.primarySoft} />
-                                </View>
-                                <Text style={[ui.meta, { fontSize: 12 }]}>
-                                  {formatVND(l.price)} x{l.qty} {l.unit || 'cái'}
-                                </Text>
-                                <QuoteLineWarrantyMeta line={l} />
-                              </View>
-                              <Text style={{ fontWeight: '700', color: C.ink }}>{formatVND(l.price * l.qty)}</Text>
-                            </View>
-                            <QuoteLineReceiptThumb
-                              receiptEv={lineReceipts.get(i) || null}
-                              partName={l.name}
-                              onPreview={setPreviewOrderPhoto}
-                              thumbSize={68}
-                            />
-                          </View>
-                        ))}
-                      </View>
-                    ) : null}
-
-                    {/* Vật tư mua ngoài (giá dao động dự kiến hoặc giá mua thực tế nghiệm thu) */}
-                    {(customItems.length > 0 || unmatchedReceipts.length > 0) ? (
-                      <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line }}>
-                        <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginBottom: 4 }}>
-                          {customItems.length
-                            ? (isExternalFinalization
-                              ? `Vật tư mua ngoài thực tế (${customItems.length})`
-                              : `Vật tư mua ngoài (${customItems.length})`)
-                            : `Hoá đơn / biên lai linh kiện đính kèm (${unmatchedReceipts.length})`}
-                        </Text>
-                        {customItems.map((l, i) => {
-                          const displayUnit = l.actualPrice != null ? l.actualPrice : l.price;
-                          const hasOrigRange = l.minPrice != null && l.maxPrice != null && l.maxPrice > 0;
-                          const inOrigRange = hasOrigRange && displayUnit >= l.minPrice && displayUnit <= l.maxPrice;
-                          const receiptEv = lineReceipts.get(partItems.length + i) || null;
-
-                          return (
-                            <View key={`custom_${l.name}_${i}`} style={{ paddingVertical: 6 }}>
-                              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                <View style={{ flex: 1, paddingRight: 8 }}>
-                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                    <Text style={{ color: C.ink, fontWeight: '700', fontSize: 13.5 }} numberOfLines={2}>{l.name}</Text>
-                                    {l.isEstimatedRange ? (
-                                      <Badge text="Giá dao động" fg={C.goldInk} bg={C.goldSoft} />
-                                    ) : l.isFinalizedExternal ? (
-                                      <Badge
-                                        text={hasOrigRange ? (inOrigRange ? 'Đúng dự kiến' : 'Ngoài khoảng dự kiến') : 'Giá chốt cuối'}
-                                        fg={!hasOrigRange || inOrigRange ? C.greenInk : C.goldInk}
-                                        bg={!hasOrigRange || inOrigRange ? C.greenSoft : C.goldSoft}
-                                      />
-                                    ) : (
-                                      <Badge text={l.type === 'labor' ? 'Công thêm' : 'Vật tư ngoài'} fg={C.goldInk} bg={C.goldSoft} />
-                                    )}
-                                  </View>
-                                  {l.isEstimatedRange ? (
-                                    <>
-                                      <Text style={[ui.meta, { fontSize: 12, color: C.goldInk }]}>
-                                        {formatRangeVND(l.minPrice, l.maxPrice)} x{l.qty}
-                                      </Text>
-                                      <Text style={[ui.meta, { fontSize: 11.5, marginTop: 2, lineHeight: 16 }]}>
-                                        Thợ sẽ nhập lại giá mua thực tế kèm hoá đơn khi hoàn thành sửa chữa để bạn nghiệm thu.
-                                      </Text>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Text style={[ui.meta, { fontSize: 12 }]}>
-                                        {formatVND(displayUnit)} x{l.qty}
-                                      </Text>
-                                      {l.isFinalizedExternal && hasOrigRange ? (
-                                        <Text style={[ui.meta, { fontSize: 11.5, marginTop: 2 }]}>
-                                          Khoảng giá dự kiến ban đầu: {formatRangeVND(l.minPrice, l.maxPrice)}
-                                        </Text>
-                                      ) : null}
-                                      <QuoteLineWarrantyMeta line={l} />
-                                    </>
-                                  )}
-                                </View>
-                                <Text style={{ fontWeight: '800', color: l.isEstimatedRange ? C.goldInk : C.ink }}>
-                                  {l.isEstimatedRange
-                                    ? formatRangeVND(l.minPrice * l.qty, l.maxPrice * l.qty)
-                                    : `+${formatVND(displayUnit * l.qty)}`}
-                                </Text>
-                              </View>
-                              <QuoteLineReceiptThumb
-                                receiptEv={receiptEv}
-                                partName={l.name}
-                                onPreview={setPreviewOrderPhoto}
-                                thumbSize={72}
-                              />
-                            </View>
-                          );
-                        })}
-                        <UnmatchedReceiptStrip
-                          receipts={unmatchedReceipts}
-                          onPreview={setPreviewOrderPhoto}
-                          title={customItems.length ? `Hoá đơn / biên lai linh kiện đính kèm (${unmatchedReceipts.length})` : ''}
-                        />
-                      </View>
-                    ) : null}
-                  </>
-                );
-              })()}
-
-              {/* Tổng kết chi tiết minh bạch */}
-              {(() => {
-                const custExtraSources =
-                  (effectivePriorExtra !== 0 ? 1 : 0) +
-                  (initServiceDelta !== 0 ? 1 : 0) +
-                  (rangeTotals.warehouseExtra > 0 ? 1 : 0) +
-                  (rangeTotals.customExtraMax > 0 ? 1 : 0);
-                const custSameAsSingleExtra = custExtraSources === 1 && (
-                  (rangeTotals.customExtraMax > 0 && extraMin === rangeTotals.customExtraMin && extraMax === rangeTotals.customExtraMax) ||
-                  (rangeTotals.warehouseExtra > 0 && extraMin === rangeTotals.warehouseExtra && extraMax === rangeTotals.warehouseExtra) ||
-                  (effectivePriorExtra > 0 && extraMin === effectivePriorExtra && extraMax === effectivePriorExtra) ||
-                  (effectivePriorExtra < 0 && extraMax === 0 && netReductionMin === Math.abs(effectivePriorExtra) && netReductionMax === Math.abs(effectivePriorExtra)) ||
-                  (initServiceDelta > 0 && extraMin === initServiceDelta && extraMax === initServiceDelta) ||
-                  (initServiceDelta < 0 && extraMax === 0 && netReductionMin === Math.abs(initServiceDelta) && netReductionMax === Math.abs(initServiceDelta))
-                );
-                const grandLabelBase = isExternalFinalization
-                  ? 'Tổng thanh toán cuối cùng'
-                  : 'Tổng thanh toán';
-                return (
-                  <View style={{ marginTop: 12, padding: 12, borderRadius: R.md, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line }}>
-                    {(prodDisc > 0 || comboDisc > 0) ? (
-                      <Bill l="Tổng tiền dịch vụ" v={formatVND(goodsBase)} />
-                    ) : null}
-                    {prodDisc > 0 ? (
-                      <Bill l="Giảm giá dịch vụ" v={`-${formatVND(prodDisc)}`} green />
-                    ) : null}
-                    {comboDisc > 0 ? (
-                      <Bill l={`Ưu đãi ${o.comboLabel || 'gộp nhiều máy (-5%)'}`} v={`-${formatVND(comboDisc)}`} green />
-                    ) : null}
-                    <Bill l="Giá dịch vụ đã đặt" v={formatVND(bookedBase)} />
-                    {effectivePriorExtra > 0 ? (
-                      <Bill l="Đã duyệt ở bước trước" v={`+${formatVND(effectivePriorExtra)}`} />
-                    ) : effectivePriorExtra < 0 ? (
-                      <Bill l="Điều chỉnh giảm ở bước trước" v={`-${formatVND(Math.abs(effectivePriorExtra))}`} green />
-                    ) : null}
-                    {initServiceDelta > 0 ? (
-                      <Bill l="Điều chỉnh tăng dịch vụ" v={`+${formatVND(initServiceDelta)}`} />
-                    ) : initServiceDelta < 0 ? (
-                      <Bill l="Điều chỉnh giảm dịch vụ" v={`-${formatVND(Math.abs(initServiceDelta))}`} green />
-                    ) : null}
-                    {rangeTotals.warehouseExtra > 0 ? (
-                      <Bill l={`Vật tư / linh kiện kho (${partItems.length})`} v={`+${formatVND(rangeTotals.warehouseExtra)}`} />
-                    ) : null}
-                    {rangeTotals.customExtraMax > 0 ? (
-                      <Bill
-                        l={isExternalFinalization ? 'Vật tư mua ngoài thực tế' : 'Vật tư mua ngoài'}
-                        v={formatRangeVND(rangeTotals.customExtraMin, rangeTotals.customExtraMax, { prefix: '+' })}
-                        orange
-                      />
-                    ) : null}
-                    {!custSameAsSingleExtra ? (
-                      extraMax > 0 ? (
-                        <Bill
-                          l={hasRange ? 'Tổng phát sinh dự kiến' : 'Tổng phát sinh thêm'}
-                          v={formatRangeVND(extraMin, extraMax, { prefix: '+' })}
-                          orange
-                        />
-                      ) : netReductionMax > 0 ? (
-                        <Bill
-                          l={hasRange ? 'Chênh lệch dự kiến so với giá đặt' : 'Chênh lệch so với giá đặt'}
-                          v={formatRangeVND(netReductionMin, netReductionMax, { prefix: '-' })}
-                          green
-                        />
-                      ) : (!hasRange && rangeTotals.grossTotalMin === bookedBase && rangeTotals.grossTotalMax === bookedBase) ? (
-                        <Bill l="Chi phí phát sinh" v="0 đ (Đúng giá gốc)" green />
-                      ) : null
-                    ) : null}
-                    {partDisc ? <Bill l={`Ưu đãi hạng thành viên (−${o.bill?.tierPartDiscountPercent || 0}% vật tư)`} v={`−${formatVND(partDisc)}`} green /> : null}
-                    {o.voucherDiscount ? <Bill l={`Mã giảm giá ${o.voucher?.code}`} v={`-${formatVND(o.voucherDiscount)}`} green /> : null}
-                    {lateDisc > 0 ? <Bill l="Bồi thường thợ đến muộn" v={`−${formatVND(lateDisc)}`} green /> : null}
-                    {hasRange && rangeTotals.totalMin !== rangeTotals.totalMax ? (
-                      <View style={[mx.totalRow, { flexDirection: 'column', alignItems: 'stretch', gap: 4 }]}>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <Text style={{ fontWeight: '800', fontSize: 15, color: C.ink, flex: 1 }}>{grandLabelBase}</Text>
-                          <Badge text="Dự kiến" fg={C.goldInk} bg={C.goldSoft} />
+                  {isQRPayment(o) ? (
+                    <View style={{ alignItems: 'center', marginTop: 4 }}>
+                      <Text style={{ fontSize: 12.5, color: C.ink2, marginBottom: 10, lineHeight: 18, textAlign: 'center' }}>
+                        Quét mã VietQR dưới đây để chuyển khoản trực tiếp vào hệ thống Minh Đức (thợ KHÔNG thu tiền mặt). Khi nhận đủ tiền, đơn sẽ tự chuyển sang Hoàn thành & kích hoạt Bảo hành điện tử.
+                      </Text>
+                      <VietQRPay requestId={o.dbRequestId} paused={!screenActive} onPaid={() => a.confirmPayment(o.code, 'webhook')} />
+                      {!o.bill?.cashClaimPending ? (
+                        <View style={{ width: '100%', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <Text style={{ flex: 1, fontSize: 12, color: C.muted }}>Không chuyển khoản được?</Text>
+                          <Btn
+                            title="Đổi tiền mặt"
+                            small
+                            variant="soft"
+                            onPress={() => u.confirm(
+                              'Đổi sang tiền mặt?',
+                              'Thợ sẽ được mở lại quyền thu tiền mặt cho đơn này. Bạn có thể đổi lại sang VietQR bất cứ lúc nào khi chưa thanh toán.',
+                              () => callAction(a.switchPaymentMethod, o.code, 'CASH'),
+                            )}
+                          />
                         </View>
-                        <Text
-                          style={[ui.price, { fontSize: 19, textAlign: 'right', color: C.navy, fontVariant: ['tabular-nums'] }]}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                        >
-                          {formatRangeVND(rangeTotals.totalMin, rangeTotals.totalMax)}
-                        </Text>
-                      </View>
-                    ) : (
-                      <View style={mx.totalRow}>
-                        <Text style={{ fontWeight: '800', fontSize: 15, color: C.ink, flex: 1 }}>
-                          {isExternalFinalization ? 'Tổng thanh toán cuối cùng' : 'Tổng thanh toán sau báo giá'}
-                        </Text>
-                        <Text style={[ui.price, { fontSize: 19, flexShrink: 0, textAlign: 'right', color: C.navy, fontVariant: ['tabular-nums'] }]}>
-                          {formatVND(finalAfterQuote)}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                );
-              })()}
-
-              <Tap onPress={() => setShowMatPrice(true)} style={{ marginTop: 10 }}>
-                <Text style={ui.link}>Đối chiếu bảng giá vật tư niêm yết Minh Đức ›</Text>
-              </Tap>
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
-                <Btn
-                  title={isExternalFinalization ? 'Yêu cầu chỉnh lại giá' : 'Báo giá lại / Huỷ'}
-                  variant="dangerSoft"
-                  style={{ flex: isExternalFinalization ? 1.15 : 1.1 }}
-                  disabled={quoteBusy}
-                  onPress={() => { setRejectMode('revise'); setShowReject(true); }}
-                />
-                <Btn
-                  title={quoteBusy ? 'Đang gửi…' : (isExternalFinalization ? `Xác nhận chi phí cuối (${formatVND(finalAfterQuote)})` : 'Đồng ý báo giá')}
-                  style={{ flex: isExternalFinalization ? 1.85 : 1.9 }}
-                  disabled={quoteBusy}
-                  onPress={() => respondQuote(true)}
-                />
+                      ) : null}
+                    </View>
+                  ) : (
+                    <View>
+                      <Text style={{ fontSize: 12.5, color: C.ink2, lineHeight: 18 }}>
+                        {o.bill?.cashClaimPending
+                          ? 'Bạn đã báo trả tiền mặt. Đang chờ kỹ thuật viên xác nhận đã nhận đủ tiền để hoàn tất đơn & kích hoạt Bảo hành điện tử.'
+                          : `Vui lòng thanh toán trực tiếp ${formatVND(amountRemaining(o))} tiền mặt cho kỹ thuật viên tại nhà, hoặc bấm nút “Xác nhận đã trả tiền” ở thanh dưới cùng sau khi giao tiền.`}
+                      </Text>
+                      {!o.bill?.cashClaimPending ? (
+                        <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <Text style={{ flex: 1, fontSize: 12, color: C.muted }}>Muốn quét mã QR chuyển khoản?</Text>
+                          <Btn
+                            title="Đổi sang VietQR"
+                            small
+                            variant="primary"
+                            onPress={() => u.confirm(
+                              'Đổi sang VietQR?',
+                              'Thợ sẽ bị khoá quyền thu tiền mặt. Bạn vẫn có thể đổi lại sang tiền mặt nếu chuyển khoản gặp sự cố.',
+                              () => callAction(a.switchPaymentMethod, o.code, 'BANK_TRANSFER'),
+                            )}
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  )}
+                </Card>
               </View>
-            </Card>
-          );
-        })() : null}
-            </View>
+            ) : null}
 
             {/* ===== Danh sách dịch vụ & các mục thu gọn kiểu Điện Máy Xanh ===== */}
             <View style={[mx.dmxSection, { marginTop: 10 }]}>
@@ -1841,6 +1282,566 @@ export function OrderScreen({ params }) {
 
             <View style={{ paddingHorizontal: 16 }}>
               <TrackingCard order={o} paused={!screenActive} />
+
+              {/* ===== Thợ đang cập nhật lại mức giá vật tư theo yêu cầu khách ===== */}
+              {o.status !== 'quoted' && o.quote?.isExternalFinalization && o.quote?.revisionRequested ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
+                  <Text style={[mx.tlTitle, { color: C.goldInk }]}>Đang chờ thợ cập nhật lại mức giá vật tư</Text>
+                  <Text style={{ color: C.ink2, marginTop: 4, fontSize: 13, lineHeight: 19 }}>
+                    Bạn đã yêu cầu kiểm tra lại giá{o.quote.rejectReason ? `: “${o.quote.rejectReason}”` : '.'} Thợ sẽ gửi lại hoá đơn chi phí cuối để bạn xác nhận trước khi bàn giao.
+                  </Text>
+                </Card>
+              ) : null}
+
+              {/* ===== Thợ kết luận Ngoài phạm vi bảo hành -> Hướng giải quyết cho khách ===== */}
+              {(o.outOfWarranty || o.status === 'out_of_warranty') && o.status !== 'cancelled' ? (() => {
+                const oowEvidence = evidence.filter(
+                  (e) => e?.uri && (e.isOowUpload || /^\[Ngoài bảo hành\]/i.test(String(e.note || '').trim())),
+                );
+                const canDiscussOrComplain = ['out_of_warranty', 'quoted'].includes(o.status);
+                return (
+                  <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.red }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                        <AppIcon name="alert-triangle" size={18} color={C.red} strokeWidth={2.2} />
+                        <Text style={[mx.tlTitle, { color: C.redInk, marginBottom: 0, flex: 1 }]}>Ngoài phạm vi bảo hành</Text>
+                      </View>
+                      <Badge text="Chuyển sửa có phí" fg={C.redInk} bg={C.redSoft} />
+                    </View>
+
+                    <View style={{ marginTop: 8, padding: 10, borderRadius: R.sm, backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.redBorder }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: C.redInk }}>Lý do thợ thẩm định:</Text>
+                      <Text style={{ fontSize: 13, color: C.ink, marginTop: 2, lineHeight: 19 }}>
+                        {o.outOfWarrantyReason || 'Thiết bị hư hỏng do ngoại lực / tác động bên ngoài, không thuộc phạm vi bảo hành miễn phí.'}
+                      </Text>
+                    </View>
+
+                    {oowEvidence.length > 0 ? (
+                      <View style={{ marginTop: 10 }}>
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.ink, marginBottom: 6 }}>
+                          Ảnh minh chứng tại chỗ ({oowEvidence.length})
+                        </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                          {oowEvidence.map((ev, idx) => (
+                            <Tap
+                              key={ev.id || `top_oow_${idx}`}
+                              style={mx.thumb}
+                              onPress={() => setPreviewOrderPhoto({ uri: ev.uri, title: ev.note || 'Ảnh minh chứng ngoài bảo hành' })}
+                              scaleTo={0.97}
+                            >
+                              <Image source={{ uri: ev.uri }} style={{ width: '100%', height: '100%' }} />
+                            </Tap>
+                          ))}
+                        </View>
+                      </View>
+                    ) : null}
+
+                    <Text style={{ fontSize: 12.5, color: C.ink2, marginTop: 10, lineHeight: 19 }}>
+                      {o.status === 'out_of_warranty'
+                        ? 'Hướng xử lý: Thợ đang lập báo giá sửa có phí. Khi nhận báo giá, bạn có toàn quyền Đồng ý sửa, Yêu cầu báo giá lại hoặc Từ chối & Huỷ đơn. Nếu không đồng ý kết luận ngoài bảo hành, vui lòng gọi tổng đài ngay khi thợ đang có mặt.'
+                        : o.status === 'quoted'
+                          ? 'Thợ đã gửi báo giá sửa có phí bên dưới. Vui lòng đối chiếu lý do, ảnh minh chứng và chọn Đồng ý, Báo giá lại hoặc Từ chối & Huỷ đơn.'
+                          : 'Đơn đã được chuyển sang sửa chữa dịch vụ có phí theo kết luận thẩm định tại chỗ.'}
+                    </Text>
+
+                    {canDiscussOrComplain ? (
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                        {o.tech?.phone ? (
+                          <Btn
+                            title="Gọi thợ trao đổi"
+                            icon="phone"
+                            variant="outline"
+                            small
+                            style={{ flex: 1 }}
+                            onPress={() => Linking.openURL(`tel:${String(o.tech.phone).replace(/\s+/g, '')}`).catch(() => { })}
+                          />
+                        ) : null}
+                        <Btn
+                          title="Khiếu nại / Tổng đài"
+                          icon="headphones"
+                          variant="dangerSoft"
+                          small
+                          style={{ flex: 1 }}
+                          onPress={u.call}
+                        />
+                      </View>
+                    ) : null}
+                  </Card>
+                );
+              })() : null}
+
+              {/* ===== Báo giá chờ duyệt (khách duyệt / từ chối hoặc nghiệm thu giá thực tế VT ngoài) ===== */}
+              {o.status === 'quoted' && o.quote ? (() => {
+                const isOnSite = Boolean(o.arrivedAt || o.checkIn || o.history?.some((h) => h.status === 'diagnosing'));
+                const isExternalFinalization = Boolean(o.quote.isExternalFinalization);
+                const lines = o.quote.lines || [];
+                const bookedIds = new Set((o.items || []).map((it) => String(it.id || it.service_id || it.key)));
+                const bookedNames = new Set(
+                  (o.items || [])
+                    .map((it) => String(it.name || it.service_name || getService(it.id)?.name || '').trim().toLowerCase())
+                    .filter(Boolean)
+                );
+                const isBooked = (l) =>
+                  Boolean(l.isOriginal) ||
+                  (!l.matId &&
+                    !l.isCustom &&
+                    l.type !== 'part' &&
+                    (bookedIds.has(String(l.key)) ||
+                      bookedNames.has(String(l.name || '').trim().toLowerCase())));
+
+                const laborItems = lines.filter((l) => isBooked(l));
+                const extraLines = lines.filter((l) => !isBooked(l));
+                const partItems = extraLines.filter((l) => (l.type === 'part' || Boolean(l.matId)) && !l.isCustom);
+                const customItems = extraLines.filter((l) => l.isCustom || (l.type !== 'part' && !l.matId));
+                const prodDisc = Number(o.productDiscount) || 0;
+                const comboDisc = Number(o.comboDiscount) || 0;
+                const bookedBase =
+                  o.quote.booked != null && Number(o.quote.booked) > 0
+                    ? Number(o.quote.booked)
+                    : bookedValue(o);
+                const goodsBase = o.goods || (bookedBase + prodDisc + comboDisc);
+                const priorApprovedExtra = Number(o.quote.priorApprovedExtra) || 0;
+                const effectivePriorExtra = o.quote.effectivePriorExtra ?? (
+                  o.quote.includesPriorApprovedLines
+                    ? (Number(o.quote.initialServiceDelta) || 0)
+                    : priorApprovedExtra
+                );
+                const quoteIsOnSiteLike =
+                  o.quote.quotationType === 'SUPPLEMENTAL' ||
+                  Boolean(o.quote.includesPriorApprovedLines) ||
+                  !lines.some((l) => l.isOriginal);
+                const lateDisc = lateDiscountAmount(o);
+                const rangeTotals = computeQuoteRangeTotals(lines, {
+                  bookedBase,
+                  priorApprovedExtra: effectivePriorExtra,
+                  prodDisc,
+                  comboDisc,
+                  partDisc: partDisc || 0,
+                  voucherDisc: o.voucherDiscount || 0,
+                  lateDisc,
+                  isOnSite: quoteIsOnSiteLike,
+                });
+                const isSupplementalQuote = o.quote.quotationType === 'SUPPLEMENTAL';
+                const suppPriorInitDelta = isSupplementalQuote ? (Number(o.quote.initialServiceDelta) || 0) : 0;
+                const initLaborNet = Math.max(
+                  0,
+                  laborItems.reduce((s, l) => s + (Number(l.price) || 0) * Math.max(1, Number(l.qty) || 1), 0) - prodDisc - comboDisc,
+                );
+                const initServiceDelta = !quoteIsOnSiteLike && laborItems.length > 0 ? (initLaborNet - bookedBase) : 0;
+                const hasRange = rangeTotals.hasEstimatedRange;
+                const extraMin = isSupplementalQuote
+                  ? Math.max(0, rangeTotals.extraMin + suppPriorInitDelta)
+                  : Math.max(0, rangeTotals.grossTotalMin - bookedBase);
+                const extraMax = isSupplementalQuote
+                  ? Math.max(extraMin, rangeTotals.extraMax + suppPriorInitDelta)
+                  : Math.max(extraMin, rangeTotals.grossTotalMax - bookedBase);
+                const netReductionMin = extraMax === 0 && rangeTotals.grossTotalMax < bookedBase
+                  ? Math.max(0, bookedBase - rangeTotals.grossTotalMax)
+                  : 0;
+                const netReductionMax = extraMax === 0 && rangeTotals.grossTotalMin < bookedBase
+                  ? Math.max(netReductionMin, bookedBase - rangeTotals.grossTotalMin)
+                  : 0;
+                const finalAfterQuote = rangeTotals.totalMax;
+
+                return (
+                  <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: isExternalFinalization ? C.primary : C.gold }}>
+                    <View style={{ marginBottom: 10, padding: 10, borderRadius: R.sm, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '600', color: C.ink2, lineHeight: 18 }}>
+                        {isExternalFinalization
+                          ? 'Thợ đã cập nhật mức giá cuối cùng của vật tư thực tế. Vui lòng đối chiếu và bấm xác nhận để chốt tổng hoá đơn trước khi bàn giao thiết bị.'
+                          : o.outOfWarranty && !isSupplementalQuote
+                            ? 'Đơn được thợ thẩm định ngoài phạm vi bảo hành và gửi báo giá sửa có phí. Bạn có thể đồng ý để thợ sửa, yêu cầu báo giá lại hoặc từ chối & huỷ đơn nếu không muốn sửa.'
+                            : isOnSite && isSupplementalQuote
+                              ? 'Thợ đã kiểm tra thực tế và gửi báo giá phát sinh. Bạn có thể đồng ý để thực hiện thêm hoặc chỉ từ chối phần phát sinh này (đơn hàng vẫn tiếp tục phần đã đặt).'
+                              : isOnSite
+                                ? 'Thợ đã đến kiểm tra thực tế tại nhà bạn. Bạn có thể đồng ý để thợ sửa, yêu cầu báo giá lại hoặc từ chối (huỷ sau khi kiểm tra tại nhà có thể áp dụng phí kiểm tra theo chính sách hiện hành).'
+                                : 'Báo giá trước khi thợ xuất phát. Bạn đồng ý thì thợ mới đi. Huỷ lúc này hoàn toàn MIỄN PHÍ (0đ).'}
+                      </Text>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <Text style={[mx.tlTitle, { flex: 1 }]}>
+                        {isExternalFinalization
+                          ? 'Nghiệm thu vật tư phát sinh & Chi phí cuối cùng'
+                          : `Báo giá từ thợ ${o.tech?.name || 'kỹ thuật viên'}`}
+                      </Text>
+                      <Badge
+                        text={
+                          extraMax > 0
+                            ? `${hasRange ? 'Dự kiến ' : ''}${formatRangeVND(extraMin, extraMax, { prefix: '+' })}`
+                            : netReductionMax > 0
+                              ? `${hasRange ? 'Dự kiến giảm ' : 'Giảm '}${formatRangeVND(netReductionMin, netReductionMax)}`
+                              : 'Không phát sinh (0đ)'
+                        }
+                        fg={extraMax > 0 ? C.goldInk : C.greenInk}
+                        bg={extraMax > 0 ? C.goldSoft : C.greenSoft}
+                      />
+                    </View>
+
+                    <SymptomBreakdownView
+                      symptoms={o.quote.symptoms}
+                      diagnosis={o.quote.diagnosis}
+                      recommendation={o.quote.recommendation}
+                      evidence={evidence}
+                      initialAttachments={o.attachments}
+                      defaultExpandFirst
+                    />
+
+                    {/* Danh sách dịch vụ ban đầu */}
+                    <View style={{ marginTop: 12 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginBottom: 4 }}>
+                        Dịch vụ kỹ thuật ban đầu ({laborItems.length})
+                      </Text>
+                      {laborItems.map((l, i) => (
+                        <View key={`labor_${l.name}_${i}`} style={{ flexDirection: 'row', paddingVertical: 4, justifyContent: 'space-between', alignItems: 'center' }}>
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <Text style={{ color: C.ink, fontWeight: '600', fontSize: 13.5 }} numberOfLines={2}>
+                              {l.name}
+                            </Text>
+                            <Text style={[ui.meta, { fontSize: 12 }]}>
+                              {formatVND(l.price)} x{l.qty} {l.unit || 'lần'}
+                            </Text>
+                          </View>
+                          <Text style={{ fontWeight: '700', color: C.ink }}>{formatVND(l.price * l.qty)}</Text>
+                        </View>
+                      ))}
+                      {o.productDiscount ? (
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                          <Text style={[ui.meta, { fontSize: 13, color: C.green, flex: 1, paddingRight: 6 }]}>Giảm giá dịch vụ</Text>
+                          <Text style={[ui.meta, { fontSize: 13, fontWeight: '700', color: C.green }]}>-{formatVND(o.productDiscount)}</Text>
+                        </View>
+                      ) : null}
+                      {o.comboDiscount ? (
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                          <Text style={[ui.meta, { fontSize: 13, color: C.green, flex: 1, paddingRight: 6 }]}>Ưu đãi {o.comboLabel || 'gộp nhiều máy (-5%)'}</Text>
+                          <Text style={[ui.meta, { fontSize: 13, fontWeight: '700', color: C.green }]}>-{formatVND(o.comboDiscount)}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {/* Danh sách vật tư / linh kiện & vật tư mua ngoài (kèm hoá đơn thợ chụp) */}
+                    {(() => {
+                      const quoteReceiptMatch = matchReceiptsToQuoteLines([...partItems, ...customItems], effectiveEvidence);
+                      const { lineReceipts, unmatchedReceipts } = quoteReceiptMatch;
+                      return (
+                        <>
+                          {partItems.length ? (
+                            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line }}>
+                              <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginBottom: 4 }}>
+                                Linh kiện / Vật tư ({partItems.length})
+                              </Text>
+                              {partItems.map((l, i) => (
+                                <View key={`part_${l.name}_${i}`} style={{ paddingVertical: 4 }}>
+                                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <View style={{ flex: 1, paddingRight: 8 }}>
+                                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                        <Text style={{ color: C.ink, fontWeight: '600', fontSize: 13.5 }} numberOfLines={2}>{l.name}</Text>
+                                        <Badge text="Vật tư kho" fg={C.primary} bg={C.primarySoft} />
+                                      </View>
+                                      <Text style={[ui.meta, { fontSize: 12 }]}>
+                                        {formatVND(l.price)} x{l.qty} {l.unit || 'cái'}
+                                      </Text>
+                                      <QuoteLineWarrantyMeta line={l} />
+                                    </View>
+                                    <Text style={{ fontWeight: '700', color: C.ink }}>{formatVND(l.price * l.qty)}</Text>
+                                  </View>
+                                  <QuoteLineReceiptThumb
+                                    receiptEv={lineReceipts.get(i) || null}
+                                    partName={l.name}
+                                    onPreview={setPreviewOrderPhoto}
+                                    thumbSize={68}
+                                  />
+                                </View>
+                              ))}
+                            </View>
+                          ) : null}
+
+                          {/* Vật tư mua ngoài (giá dao động dự kiến hoặc giá mua thực tế nghiệm thu) */}
+                          {(customItems.length > 0 || unmatchedReceipts.length > 0) ? (
+                            <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line }}>
+                              <Text style={{ fontSize: 13, fontWeight: '800', color: C.ink, marginBottom: 4 }}>
+                                {customItems.length
+                                  ? (isExternalFinalization
+                                    ? `Vật tư mua ngoài thực tế (${customItems.length})`
+                                    : `Vật tư mua ngoài (${customItems.length})`)
+                                  : `Hoá đơn / biên lai linh kiện đính kèm (${unmatchedReceipts.length})`}
+                              </Text>
+                              {customItems.map((l, i) => {
+                                const displayUnit = l.actualPrice != null ? l.actualPrice : l.price;
+                                const hasOrigRange = l.minPrice != null && l.maxPrice != null && l.maxPrice > 0;
+                                const inOrigRange = hasOrigRange && displayUnit >= l.minPrice && displayUnit <= l.maxPrice;
+                                const receiptEv = lineReceipts.get(partItems.length + i) || null;
+
+                                return (
+                                  <View key={`custom_${l.name}_${i}`} style={{ paddingVertical: 6 }}>
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                                      <View style={{ flex: 1, paddingRight: 8 }}>
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                          <Text style={{ color: C.ink, fontWeight: '700', fontSize: 13.5 }} numberOfLines={2}>{l.name}</Text>
+                                          {l.isEstimatedRange ? (
+                                            <Badge text="Giá dao động" fg={C.goldInk} bg={C.goldSoft} />
+                                          ) : l.isFinalizedExternal ? (
+                                            <Badge
+                                              text={hasOrigRange ? (inOrigRange ? 'Đúng dự kiến' : 'Ngoài khoảng dự kiến') : 'Giá chốt cuối'}
+                                              fg={!hasOrigRange || inOrigRange ? C.greenInk : C.goldInk}
+                                              bg={!hasOrigRange || inOrigRange ? C.greenSoft : C.goldSoft}
+                                            />
+                                          ) : (
+                                            <Badge text={l.type === 'labor' ? 'Công thêm' : 'Vật tư ngoài'} fg={C.goldInk} bg={C.goldSoft} />
+                                          )}
+                                        </View>
+                                        {l.isEstimatedRange ? (
+                                          <>
+                                            <Text style={[ui.meta, { fontSize: 12, color: C.goldInk }]}>
+                                              {formatRangeVND(l.minPrice, l.maxPrice)} x{l.qty}
+                                            </Text>
+                                            <Text style={[ui.meta, { fontSize: 11.5, marginTop: 2, lineHeight: 16 }]}>
+                                              Thợ sẽ nhập lại giá mua thực tế kèm hoá đơn khi hoàn thành sửa chữa để bạn nghiệm thu.
+                                            </Text>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Text style={[ui.meta, { fontSize: 12 }]}>
+                                              {formatVND(displayUnit)} x{l.qty}
+                                            </Text>
+                                            {l.isFinalizedExternal && hasOrigRange ? (
+                                              <Text style={[ui.meta, { fontSize: 11.5, marginTop: 2 }]}>
+                                                Khoảng giá dự kiến ban đầu: {formatRangeVND(l.minPrice, l.maxPrice)}
+                                              </Text>
+                                            ) : null}
+                                            <QuoteLineWarrantyMeta line={l} />
+                                          </>
+                                        )}
+                                      </View>
+                                      <Text style={{ fontWeight: '800', color: l.isEstimatedRange ? C.goldInk : C.ink }}>
+                                        {l.isEstimatedRange
+                                          ? formatRangeVND(l.minPrice * l.qty, l.maxPrice * l.qty)
+                                          : `+${formatVND(displayUnit * l.qty)}`}
+                                      </Text>
+                                    </View>
+                                    <QuoteLineReceiptThumb
+                                      receiptEv={receiptEv}
+                                      partName={l.name}
+                                      onPreview={setPreviewOrderPhoto}
+                                      thumbSize={72}
+                                    />
+                                  </View>
+                                );
+                              })}
+                              <UnmatchedReceiptStrip
+                                receipts={unmatchedReceipts}
+                                onPreview={setPreviewOrderPhoto}
+                                title={customItems.length ? `Hoá đơn / biên lai linh kiện đính kèm (${unmatchedReceipts.length})` : ''}
+                              />
+                            </View>
+                          ) : null}
+                        </>
+                      );
+                    })()}
+
+                    {/* Tổng kết chi tiết minh bạch */}
+                    {(() => {
+                      const custExtraSources =
+                        (effectivePriorExtra !== 0 ? 1 : 0) +
+                        (initServiceDelta !== 0 ? 1 : 0) +
+                        (rangeTotals.warehouseExtra > 0 ? 1 : 0) +
+                        (rangeTotals.customExtraMax > 0 ? 1 : 0);
+                      const custSameAsSingleExtra = custExtraSources === 1 && (
+                        (rangeTotals.customExtraMax > 0 && extraMin === rangeTotals.customExtraMin && extraMax === rangeTotals.customExtraMax) ||
+                        (rangeTotals.warehouseExtra > 0 && extraMin === rangeTotals.warehouseExtra && extraMax === rangeTotals.warehouseExtra) ||
+                        (effectivePriorExtra > 0 && extraMin === effectivePriorExtra && extraMax === effectivePriorExtra) ||
+                        (effectivePriorExtra < 0 && extraMax === 0 && netReductionMin === Math.abs(effectivePriorExtra) && netReductionMax === Math.abs(effectivePriorExtra)) ||
+                        (initServiceDelta > 0 && extraMin === initServiceDelta && extraMax === initServiceDelta) ||
+                        (initServiceDelta < 0 && extraMax === 0 && netReductionMin === Math.abs(initServiceDelta) && netReductionMax === Math.abs(initServiceDelta))
+                      );
+                      const grandLabelBase = isExternalFinalization
+                        ? 'Tổng thanh toán cuối cùng'
+                        : 'Tổng thanh toán';
+                      return (
+                        <View style={{ marginTop: 12, padding: 12, borderRadius: R.md, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line }}>
+                          {(prodDisc > 0 || comboDisc > 0) ? (
+                            <Bill l="Tổng tiền dịch vụ" v={formatVND(goodsBase)} />
+                          ) : null}
+                          {prodDisc > 0 ? (
+                            <Bill l="Giảm giá dịch vụ" v={`-${formatVND(prodDisc)}`} green />
+                          ) : null}
+                          {comboDisc > 0 ? (
+                            <Bill l={`Ưu đãi ${o.comboLabel || 'gộp nhiều máy (-5%)'}`} v={`-${formatVND(comboDisc)}`} green />
+                          ) : null}
+                          <Bill l="Giá dịch vụ đã đặt" v={formatVND(bookedBase)} />
+                          {effectivePriorExtra > 0 ? (
+                            <Bill l="Đã duyệt ở bước trước" v={`+${formatVND(effectivePriorExtra)}`} />
+                          ) : effectivePriorExtra < 0 ? (
+                            <Bill l="Điều chỉnh giảm ở bước trước" v={`-${formatVND(Math.abs(effectivePriorExtra))}`} green />
+                          ) : null}
+                          {initServiceDelta > 0 ? (
+                            <Bill l="Điều chỉnh tăng dịch vụ" v={`+${formatVND(initServiceDelta)}`} />
+                          ) : initServiceDelta < 0 ? (
+                            <Bill l="Điều chỉnh giảm dịch vụ" v={`-${formatVND(Math.abs(initServiceDelta))}`} green />
+                          ) : null}
+                          {rangeTotals.warehouseExtra > 0 ? (
+                            <Bill l={`Vật tư / linh kiện kho (${partItems.length})`} v={`+${formatVND(rangeTotals.warehouseExtra)}`} />
+                          ) : null}
+                          {rangeTotals.customExtraMax > 0 ? (
+                            <Bill
+                              l={isExternalFinalization ? 'Vật tư mua ngoài thực tế' : 'Vật tư mua ngoài'}
+                              v={formatRangeVND(rangeTotals.customExtraMin, rangeTotals.customExtraMax, { prefix: '+' })}
+                              orange
+                            />
+                          ) : null}
+                          {!custSameAsSingleExtra ? (
+                            extraMax > 0 ? (
+                              <Bill
+                                l={hasRange ? 'Tổng phát sinh dự kiến' : 'Tổng phát sinh thêm'}
+                                v={formatRangeVND(extraMin, extraMax, { prefix: '+' })}
+                                orange
+                              />
+                            ) : netReductionMax > 0 ? (
+                              <Bill
+                                l={hasRange ? 'Chênh lệch dự kiến so với giá đặt' : 'Chênh lệch so với giá đặt'}
+                                v={formatRangeVND(netReductionMin, netReductionMax, { prefix: '-' })}
+                                green
+                              />
+                            ) : (!hasRange && rangeTotals.grossTotalMin === bookedBase && rangeTotals.grossTotalMax === bookedBase) ? (
+                              <Bill l="Chi phí phát sinh" v="0 đ (Đúng giá gốc)" green />
+                            ) : null
+                          ) : null}
+                          {partDisc ? <Bill l={`Ưu đãi hạng thành viên (−${o.bill?.tierPartDiscountPercent || 0}% vật tư)`} v={`−${formatVND(partDisc)}`} green /> : null}
+                          {o.voucherDiscount ? <Bill l={`Mã giảm giá ${o.voucher?.code}`} v={`-${formatVND(o.voucherDiscount)}`} green /> : null}
+                          {lateDisc > 0 ? <Bill l="Bồi thường thợ đến muộn" v={`−${formatVND(lateDisc)}`} green /> : null}
+                          {hasRange && rangeTotals.totalMin !== rangeTotals.totalMax ? (
+                            <View style={[mx.totalRow, { flexDirection: 'column', alignItems: 'stretch', gap: 4 }]}>
+                              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <Text style={{ fontWeight: '800', fontSize: 15, color: C.ink, flex: 1 }}>{grandLabelBase}</Text>
+                                <Badge text="Dự kiến" fg={C.goldInk} bg={C.goldSoft} />
+                              </View>
+                              <Text
+                                style={[ui.price, { fontSize: 19, textAlign: 'right', color: C.navy, fontVariant: ['tabular-nums'] }]}
+                                numberOfLines={1}
+                                adjustsFontSizeToFit
+                              >
+                                {formatRangeVND(rangeTotals.totalMin, rangeTotals.totalMax)}
+                              </Text>
+                            </View>
+                          ) : (
+                            <View style={mx.totalRow}>
+                              <Text style={{ fontWeight: '800', fontSize: 15, color: C.ink, flex: 1 }}>
+                                {isExternalFinalization ? 'Tổng thanh toán cuối cùng' : 'Tổng thanh toán sau báo giá'}
+                              </Text>
+                              <Text style={[ui.price, { fontSize: 19, flexShrink: 0, textAlign: 'right', color: C.navy, fontVariant: ['tabular-nums'] }]}>
+                                {formatVND(finalAfterQuote)}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })()}
+
+                    <Tap onPress={() => setShowMatPrice(true)} style={{ marginTop: 10 }}>
+                      <Text style={ui.link}>Đối chiếu bảng giá vật tư niêm yết Minh Đức ›</Text>
+                    </Tap>
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+                      <Btn
+                        title={isExternalFinalization ? 'Yêu cầu chỉnh lại giá' : 'Báo giá lại / Huỷ'}
+                        variant="dangerSoft"
+                        style={{ flex: isExternalFinalization ? 1.15 : 1.1 }}
+                        disabled={quoteBusy}
+                        onPress={() => { setRejectMode('revise'); setShowReject(true); }}
+                      />
+                      <Btn
+                        title={quoteBusy ? 'Đang gửi…' : (isExternalFinalization ? `Xác nhận chi phí cuối (${formatVND(finalAfterQuote)})` : 'Đồng ý báo giá')}
+                        style={{ flex: isExternalFinalization ? 1.85 : 1.9 }}
+                        disabled={quoteBusy}
+                        onPress={() => respondQuote(true)}
+                      />
+                    </View>
+                  </Card>
+                );
+              })() : null}
+
+              {o.checkIn ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
+                  <Text style={mx.tlTitle}>Xác nhận đến nơi tại nhà bạn</Text>
+                  <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
+                    {o.checkIn.label || 'Đã xác thực vị trí'}
+                    {o.checkIn.at ? ` · ${fmtDateTime(o.checkIn.at)}` : ''}
+                    {o.checkIn.lat != null ? ` · ${Number(o.checkIn.lat).toFixed(5)}, ${Number(o.checkIn.lng).toFixed(5)}` : ''}
+                  </Text>
+                </Card>
+              ) : null}
+              {o.lateCompensation && (o.lateCompensation.tier !== 'ok' || lateDiscountAmount(o) > 0) ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
+                  <Text style={[mx.tlTitle, { color: C.goldInk }]}>Bồi thường đến muộn</Text>
+                  <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
+                    {o.lateCompensation.minutesLate
+                      ? `Thợ đến trễ ${o.lateCompensation.minutesLate} phút.`
+                      : 'Thợ đến trễ so với giờ hẹn.'}
+                    {lateDiscountAmount(o)
+                      ? ` Đã trừ ${formatVND(lateDiscountAmount(o))} vào tổng thanh toán${o.lateCompensation.percent ? ` (${o.lateCompensation.percent}% phí nhân công)` : ''}.`
+                      : ' Hệ thống đã ghi nhận (mức cảnh báo, chưa trừ tiền).'}
+                    {o.lateCompensation.voucherCode ? ` Mã thêm: ${o.lateCompensation.voucherCode} (Quyền lợi).` : ''}
+                  </Text>
+                </Card>
+              ) : null}
+              {acceptExpired ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.red }}>
+                  <Text style={[mx.tlTitle, { color: C.redInk }]}>Đơn quá hạn tiếp nhận</Text>
+                  <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
+                    Chưa có thợ nhận đơn trong khung giờ {o.slot} ngày {o.dateLabel}. Vui lòng đổi giờ hẹn để hệ thống điều phối lại, hoặc gọi tổng đài {HOTLINE} để được hỗ trợ.
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                    {canEdit ? <Btn title="Đổi giờ hẹn" icon="calendar" small variant="primary" style={{ flex: 1 }} onPress={openEdit} /> : null}
+                    <Btn title="Gọi tổng đài" icon="phone" small variant="soft" style={{ flex: 1 }} onPress={u.call} />
+                  </View>
+                </Card>
+              ) : null}
+              {(o.releaseLog || []).length > 0 && o.status === 'pending' && !acceptExpired ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
+                  <Text style={mx.tlTitle}>Đang điều phối lại thợ</Text>
+                  <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
+                    Thợ trước không thể tiếp tục (đã trả việc hoặc quá hạn xác nhận). Hệ thống đang điều phối thợ khác; kiểm tra thông báo để nhận mã giảm giá xin lỗi (nếu có).
+                  </Text>
+                </Card>
+              ) : null}
+
+              {/* ===== Chờ Văn phòng thẩm định bảo hành ===== */}
+              {o.status === 'warranty_pending' ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Text style={[mx.tlTitle, { color: C.goldInk }]}>Văn phòng đang thẩm định bảo hành</Text>
+                  </View>
+                  <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
+                    Yêu cầu bảo hành đã được gửi. Văn phòng Minh Đức đang đối chiếu lỗi với nhật ký sửa chữa gốc và thời hạn bảo hành theo chính sách từng dịch vụ.
+                  </Text>
+                </Card>
+              ) : null}
+
+              {/* ===== Yêu cầu hẹn tái khám ===== */}
+              {o.followUpRequested ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
+                  <Text style={[mx.tlTitle, { color: C.primary }]}>KTV đã hẹn lịch tái khám</Text>
+                  <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
+                    Lý do: <Text style={{ fontWeight: '700' }}>{o.followUpReason || 'Chờ linh kiện phụ tùng'}</Text>. Quản lý kỹ thuật đang điều phối lịch hẹn quay lại sớm nhất.
+                  </Text>
+                  {(() => {
+                    const childFu = (s.orders || []).find(
+                      (x) =>
+                        x.kind === 'followup' &&
+                        (x.warrantyOf === o.code || (o.dbRequestId && String(x.originalRequestId) === String(o.dbRequestId))),
+                    );
+                    return childFu ? (
+                      <Btn
+                        title={`Xem lịch hẹn tái khám ${childFu.code}`}
+                        icon="calendar"
+                        variant="soft"
+                        small
+                        style={{ marginTop: 10 }}
+                        onPress={() => openRelatedOrder(childFu.code)}
+                      />
+                    ) : null;
+                  })()}
+                </Card>
+              ) : null}
 
               {o.tech && Array.isArray(o.supportTechnicians) && o.supportTechnicians.length > 0 ? (
                 <Card style={{ marginTop: 12, backgroundColor: C.card }}>
