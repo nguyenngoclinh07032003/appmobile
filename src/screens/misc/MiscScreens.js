@@ -342,6 +342,9 @@ export function OrderScreen({ params }) {
   const [editBusy, runEdit] = useBusy();
   const [payBusy, runPay] = useBusy();
   // Hook phải khai báo TRƯỚC mọi lệnh return sớm (nếu không: "Rendered fewer hooks" → crash toàn app).
+  const [activeTab, setActiveTab] = useState('info');
+  const [showPromos, setShowPromos] = useState(false);
+  const [showMaterialsAcc, setShowMaterialsAcc] = useState(false);
   const [showWarrantyBooking, setShowWarrantyBooking] = useState(false);
   const [showOrderSteps, setShowOrderSteps] = useState(false);
   const [showBookingInfo, setShowBookingInfo] = useState(false);
@@ -387,6 +390,9 @@ export function OrderScreen({ params }) {
   // Reset trạng thái đóng/mở khối phụ khi chuyển sang đơn khác.
   useEffect(() => {
     eligFetchRef.current = null;
+    setActiveTab('info');
+    setShowPromos(false);
+    setShowMaterialsAcc(false);
     setShowOrderSteps(false);
     setShowBookingInfo(false);
     setShowRepairNotes(false);
@@ -695,22 +701,139 @@ export function OrderScreen({ params }) {
     o.kind !== 'warranty' &&
     o.kind !== 'followup';
 
+  const copyOrderCode = () => {
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(String(o.code || '')).catch(() => {});
+      }
+    } catch {}
+    u.toast(`Đã sao chép mã đơn ${o.code}`);
+  };
+
+  const callTechnician = () => {
+    const techPhone = String(o.tech?.phone || '').replace(/[^\d+]/g, '');
+    if (!techPhone) {
+      u.alert('Chưa có số điện thoại', 'Số điện thoại kỹ thuật viên chưa sẵn sàng.', '📞');
+      return;
+    }
+    Linking.openURL(`tel:${techPhone}`).catch(() => {});
+  };
+
+  const DMX_STEPS = [
+    { key: 'received', label: 'Tiếp nhận', icon: 'clipboard-check' },
+    { key: 'moving', label: 'Di chuyển', icon: 'truck' },
+    { key: 'working', label: 'Thực hiện', icon: 'wrench' },
+    { key: 'completed', label: 'Hoàn tất', icon: 'check' },
+  ];
+  const dmxStepIdx = (() => {
+    if (o.status === 'done' || o.status === 'pending_review') return 3;
+    if (['diagnosing', 'quoted', 'repairing', 'pending_payment', 'partially_paid', 'out_of_warranty'].includes(o.status)) {
+      if (o.status === 'quoted' && !o.travelStartedAt && !o.arrivedAt && !o.checkIn) return 0;
+      return 2;
+    }
+    if (o.status === 'onway') return 1;
+    return 0;
+  })();
+
+  const promoItems = [
+    o.productDiscount ? { label: 'Giảm giá dịch vụ', amount: o.productDiscount } : null,
+    o.comboDiscount ? { label: `Ưu đãi ${o.comboLabel || 'gộp nhiều máy'}`, amount: o.comboDiscount } : null,
+    partDisc ? { label: `Ưu đãi hạng thành viên (−${o.bill?.tierPartDiscountPercent || 0}% vật tư)`, amount: partDisc } : null,
+    o.voucherDiscount ? { label: `Mã giảm giá ${o.voucher?.code || ''}`.trim(), amount: o.voucherDiscount } : null,
+    lateDiscountAmount(o) ? { label: 'Bồi thường thợ đến muộn', amount: lateDiscountAmount(o) } : null,
+  ].filter(Boolean);
+  const totalPromoAmount = promoItems.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+
+  const accordionMaterials = (() => {
+    const qRejected = o.quote?.status === 'REJECTED';
+    const rawLines = qRejected
+      ? (o.quote?.lines || []).filter((l) => l.isOriginal || l.isPriorApproved)
+      : (o.quote?.lines || []);
+    const bookedIdsAcc = new Set((o.items || []).map((it) => String(it.id || it.service_id || it.key)));
+    const bookedNamesAcc = new Set((o.items || []).map((it) => String(it.name || it.service_name || '').trim().toLowerCase()));
+    const isBookedAcc = (l) =>
+      Boolean(l.isOriginal) ||
+      (!l.matId && !l.isCustom && l.type !== 'part' && (bookedIdsAcc.has(String(l.key)) || bookedNamesAcc.has(String(l.name || '').trim().toLowerCase())));
+    const extraFromQuote = rawLines.filter((l) => !isBookedAcc(l));
+    if (extraFromQuote.length > 0) return extraFromQuote;
+    if (!o.quote && (o.materials || []).length && ['diagnosing', 'quoted', 'repairing', 'pending_payment', 'done'].includes(o.status)) {
+      return o.materials.map((m) => ({
+        name: m.name,
+        qty: m.qty || 1,
+        unit: m.unit || 'cái',
+        price: m.price ?? 0,
+        type: 'part',
+      }));
+    }
+    return [];
+  })();
+
+  const statusNoteText = o.status === 'cancelled'
+    ? (o.cancelReason || 'Đơn đã được huỷ')
+    : (o.status === 'pending' && o.dispatchNote) || meta.desc || STATUS_DESC[o.status];
+
   return (
-    <View style={{ flex: 1 }}>
-      <TopBar title={o.kind === 'warranty' ? 'Đơn bảo hành' : o.kind === 'followup' ? 'Lịch hẹn tái khám' : 'Chi tiết đơn hàng'} sub={o.code} />
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
-        <View style={[mx.statusHero, { backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 4, borderLeftColor: meta.fg }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <Text style={[mx.statusLabel, { color: C.ink, flex: 1 }]}>{meta.label}</Text>
-            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: meta.fg }} />
-          </View>
-          <Text style={[mx.statusDesc, { color: C.ink2 }]}>
-            {o.status === 'cancelled'
-              ? (o.cancelReason || 'Đơn đã được huỷ')
-              : (o.status === 'pending' && o.dispatchNote) || meta.desc || STATUS_DESC[o.status]}
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <TopBar title={o.kind === 'warranty' ? 'Đơn bảo hành' : o.kind === 'followup' ? 'Lịch hẹn tái khám' : 'Chi tiết đơn hàng'} />
+
+      {/* ===== Thanh 2 Tab kiểu Điện Máy Xanh ===== */}
+      <View style={mx.dmxTabBar}>
+        <Tap style={mx.dmxTabItem} onPress={() => setActiveTab('info')} activeOpacity={0.7}>
+          <Text style={[mx.dmxTabText, activeTab === 'info' && mx.dmxTabTextActive]}>
+            Thông tin đơn hàng
           </Text>
-        </View>
-        <TrackingCard order={o} paused={!screenActive} />
+          {activeTab === 'info' ? <View style={mx.dmxTabIndicator} /> : null}
+        </Tap>
+        <Tap style={mx.dmxTabItem} onPress={() => setActiveTab('tracking')} activeOpacity={0.7}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Text style={[mx.dmxTabText, activeTab === 'tracking' && mx.dmxTabTextActive]}>
+              Theo dõi thực hiện
+            </Text>
+            {active && activeTab !== 'tracking' ? (
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: C.primary }} />
+            ) : null}
+          </View>
+          {activeTab === 'tracking' ? <View style={mx.dmxTabIndicator} /> : null}
+        </Tap>
+      </View>
+
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 28 }}>
+        {activeTab === 'info' ? (
+          <>
+            {/* ===== Khối tổng quan mã đơn & trạng thái ===== */}
+            <View style={mx.dmxSection}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <Badge text={meta.label} fg={meta.fg} bg={meta.bg} />
+                {active ? (
+                  <Tap
+                    onPress={() => setActiveTab('tracking')}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.primary }}>Theo dõi tiến độ</Text>
+                    <AppIcon name="chevron-right" size={14} color={C.primary} strokeWidth={2.3} />
+                  </Tap>
+                ) : null}
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
+                <Text style={mx.dmxMetaLabel}>Mã đơn hàng:</Text>
+                <Text style={mx.dmxMetaValue} numberOfLines={1}>{o.code}</Text>
+                <Tap onPress={copyOrderCode} style={{ padding: 4 }} activeOpacity={0.6}>
+                  <AppIcon name="copy" size={15} color={C.primary} strokeWidth={2.1} />
+                </Tap>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                <Text style={mx.dmxMetaLabel}>Thời gian đặt hàng:</Text>
+                <Text style={mx.dmxMetaValue}>{fmtDateTime(o.createdAt)}</Text>
+              </View>
+              {statusNoteText ? (
+                <Text style={{ fontSize: 12.5, color: o.status === 'cancelled' ? C.redInk : C.muted, marginTop: 8, lineHeight: 18 }}>
+                  {statusNoteText}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={{ paddingHorizontal: 16 }}>
 
         {/* ===== Khối thanh toán nổi bật ngay đầu màn hình khi chờ thanh toán ===== */}
         {o.status === 'pending_payment' && !isPaid(o) && o.kind !== 'warranty' && o.kind !== 'followup' ? (
@@ -1333,356 +1456,554 @@ export function OrderScreen({ params }) {
             </Card>
           );
         })() : null}
+            </View>
 
-        {o.status === 'repairing' && o.externalPriceState === 'finalized' ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.green }}>
-            <Text style={{ fontWeight: '800', color: C.greenInk, fontSize: 14 }}>
-              Đã chốt tổng hoá đơn {formatVND(orderTotal(o))}
-            </Text>
-            <Text style={{ color: C.ink2, marginTop: 4, lineHeight: 20, fontSize: 13 }}>
-              Kỹ thuật viên đang hoàn tất danh mục kiểm tra an toàn & bàn giao thiết bị để mở cổng thanh toán.
-            </Text>
-          </Card>
-        ) : null}
-        {o.status === 'repairing' && getPendingExternalEstimates(o).length > 0 ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
-            <Text style={{ fontWeight: '800', color: C.goldInk, fontSize: 13.5 }}>
-              Có {getPendingExternalEstimates(o).length} vật tư báo giá dao động đang chờ chốt
-            </Text>
-            <Text style={{ color: C.ink2, marginTop: 4, lineHeight: 19, fontSize: 12.5 }}>
-              Khi lắp đặt xong, thợ sẽ cập nhật mức giá cuối cùng của vật tư để bạn xác nhận tổng hoá đơn trước khi bàn giao & thanh toán.
-            </Text>
-          </Card>
-        ) : null}
-
-        {o.status !== 'cancelled' ? (
-          <Card style={{ marginTop: 12 }}>
-            {(() => {
-              const isPreQuote = o.status === 'quoted' && !o.travelStartedAt && !o.arrivedAt && !o.checkIn;
-              const safeCurIdx = Math.max(0, tlCurIdx);
-              const curStep = tlSteps[safeCurIdx] || tlSteps[0];
-              const isConfirmFinalBillStep = Boolean(curStep?.key === 'repairing' && o.status === 'quoted' && o.quote?.isExternalFinalization);
-              const displayStepNo = isPreQuote ? 2 : Math.min(tlSteps.length, safeCurIdx + 1);
-              const curStepTitle = isConfirmFinalBillStep
-                ? 'Nghiệm thu chi phí cuối · Cần bạn xác nhận'
-                : `${curStep?.label || meta.label}${o.status === 'quoted' && curStep?.key === 'quoted' ? ' · Cần bạn duyệt' : ''}`;
-              const curStepTs = curStep?.key ? at(curStep.key) : null;
-              return (
-                <>
-                  <Tap onPress={() => setShowOrderSteps((v) => !v)} activeOpacity={0.75}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                        <Text style={[mx.tlTitle, { marginBottom: 0 }]}>Tiến độ đơn hàng</Text>
-                        <Badge
-                          text={`Bước ${displayStepNo}/${tlSteps.length}`}
-                          fg={o.status === 'done' ? C.greenInk : meta.fg}
-                          bg={o.status === 'done' ? C.greenSoft : C.primarySoft}
-                        />
+            {/* ===== Danh sách dịch vụ & các mục thu gọn kiểu Điện Máy Xanh ===== */}
+            <View style={[mx.dmxSection, { marginTop: 10 }]}>
+              <Text style={mx.dmxSectionTitle}>Danh sách dịch vụ</Text>
+              <View style={{ marginTop: 10 }}>
+                {orderItems.map((it, idx) => {
+                  const svc = getService(it.id);
+                  const baseItem = svc || { id: it.id, name: it.name || 'Dịch vụ kỹ thuật', price: it.price ?? 0, icon: 'wrench' };
+                  const rowItem = it.price != null ? { ...baseItem, price: it.price } : baseItem;
+                  const itemPrice = Number(rowItem.price) || 0;
+                  return (
+                    <View
+                      key={it.id || `svc_${idx}`}
+                      style={[
+                        mx.dmxServiceItem,
+                        idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line, paddingTop: 12, marginTop: 12 },
+                      ]}
+                    >
+                      <View style={mx.dmxServiceThumb}>
+                        <AppIcon name={rowItem.icon || 'wrench'} size={24} color={C.primary} strokeWidth={2} />
                       </View>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.primary }}>
-                          {showOrderSteps ? 'Thu gọn' : 'Chi tiết'}
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '700', color: C.ink, lineHeight: 20 }} numberOfLines={2}>
+                          {rowItem.name}
                         </Text>
-                        <View style={{ transform: [{ rotate: showOrderSteps ? '-90deg' : '90deg' }] }}>
-                          <AppIcon name="chevron-right" size={14} color={C.primary} strokeWidth={2.3} />
-                        </View>
+                        <Text style={{ fontSize: 12.5, color: C.muted, marginTop: 3 }}>
+                          Số lượng: {it.qty}
+                        </Text>
+                        <Text style={{ fontSize: 14.5, fontWeight: '800', color: C.ink, marginTop: 4, fontVariant: ['tabular-nums'] }}>
+                          {formatVND(itemPrice * (Number(it.qty) || 1))}
+                        </Text>
                       </View>
                     </View>
-                    <View style={{ flexDirection: 'row', gap: 4, marginTop: 10 }}>
-                      {tlSteps.map((step, i) => {
-                        const quoteSkipped = step.key === 'quoted'
-                          && tlCurIdx > i
-                          && !(o.history || []).some((h) => h.status === 'quoted');
-                        const suppressedByPreQuote = isPreQuote && ['onway', 'diagnosing'].includes(step.key);
-                        const done = !suppressedByPreQuote && (i < tlCurIdx || (i === tlCurIdx && o.status === 'done') || quoteSkipped);
-                        const current = i === tlCurIdx && o.status !== 'done' && !quoteSkipped;
-                        return (
-                          <View
-                            key={`bar_${step.key}`}
-                            style={[
-                              mx.stepBar,
-                              { backgroundColor: done ? C.green : current ? meta.fg : C.line },
-                            ]}
-                          />
-                        );
-                      })}
-                    </View>
-                    <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: o.status === 'done' ? C.greenInk : meta.fg, flex: 1 }} numberOfLines={1}>
-                        {curStepTitle}
-                      </Text>
-                      <Text style={[ui.meta, { marginTop: 0 }]} numberOfLines={1}>
-                        {curStepTs ? fmtDateTime(curStepTs) : (o.status === 'done' && o.doneAt ? fmtDateTime(o.doneAt) : 'Đang xử lý')}
-                      </Text>
-                    </View>
-                    {!showOrderSteps && curStep?.desc ? (
-                      <Text style={[ui.meta, { marginTop: 2 }]} numberOfLines={2}>
-                        {curStep.desc}
-                      </Text>
-                    ) : null}
-                  </Tap>
+                  );
+                })}
+              </View>
 
-                  {showOrderSteps ? (
-                    <View style={{ marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.line }}>
-                      {tlSteps.map((step, i) => {
-                        const quoteSkipped = step.key === 'quoted'
-                          && tlCurIdx > i
-                          && !(o.history || []).some((h) => h.status === 'quoted');
-                        const suppressedByPreQuote = isPreQuote && ['onway', 'diagnosing'].includes(step.key);
-                        const done = !suppressedByPreQuote && (i < tlCurIdx || (i === tlCurIdx && o.status === 'done') || quoteSkipped);
-                        const current = i === tlCurIdx && o.status !== 'done' && !quoteSkipped;
-                        const prevSuppressed = isPreQuote && ['onway', 'diagnosing'].includes(tlSteps[i + 1]?.key);
-                        const stepFinalBill = current && step.key === 'repairing' && o.status === 'quoted' && o.quote?.isExternalFinalization;
-                        return (
-                          <View key={step.key} style={{ flexDirection: 'row' }}>
-                            <View style={{ width: 28, alignItems: 'center' }}>
-                              <View style={[
-                                mx.tlDot,
-                                done && { backgroundColor: C.green, borderColor: C.green },
-                                current && { backgroundColor: meta.fg, borderColor: meta.fg },
-                              ]}>
-                                {done ? <Text style={{ color: '#fff', fontSize: 11, fontWeight: '900' }}>✓</Text> : current ? <Text style={{ color: '#fff', fontSize: 10, fontWeight: '900' }}>●</Text> : null}
+              {/* Accordion: Khuyến mãi */}
+              <View style={{ marginTop: 14, gap: 10 }}>
+                <View style={mx.dmxAccWrap}>
+                  <Tap style={mx.dmxAccHeader} onPress={() => setShowPromos((v) => !v)} activeOpacity={0.7}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <AppIcon name="gift" size={17} color={C.primary} strokeWidth={2.1} />
+                      <Text style={mx.dmxAccTitle}>
+                        Khuyến mãi{promoItems.length ? ` (${promoItems.length})` : ''}
+                      </Text>
+                      {totalPromoAmount > 0 ? (
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.green }}>
+                          -{formatVND(totalPromoAmount)}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <AppIcon name={showPromos ? 'chevron-up' : 'chevron-down'} size={17} color={C.muted} strokeWidth={2.2} />
+                  </Tap>
+                  {showPromos ? (
+                    <View style={mx.dmxAccBody}>
+                      {promoItems.length ? (
+                        promoItems.map((p, idx) => (
+                          <View key={`promo_${idx}`} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4, gap: 8 }}>
+                            <Text style={{ fontSize: 13, color: C.ink2, flex: 1 }}>{p.label}</Text>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: C.green }}>-{formatVND(p.amount)}</Text>
+                          </View>
+                        ))
+                      ) : (
+                        <Text style={{ fontSize: 12.5, color: C.muted }}>Không có khuyến mãi áp dụng cho đơn này.</Text>
+                      )}
+                    </View>
+                  ) : null}
+                </View>
+
+                {/* Accordion: Vật tư - dịch vụ phát sinh */}
+                {accordionMaterials.length > 0 ? (
+                  <View style={mx.dmxAccWrap}>
+                    <Tap style={mx.dmxAccHeader} onPress={() => setShowMaterialsAcc((v) => !v)} activeOpacity={0.7}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                        <AppIcon name="package" size={17} color={C.primary} strokeWidth={2.1} />
+                        <Text style={mx.dmxAccTitle}>
+                          Vật tư - dịch vụ phát sinh ({accordionMaterials.length})
+                        </Text>
+                      </View>
+                      <AppIcon name={showMaterialsAcc ? 'chevron-up' : 'chevron-down'} size={17} color={C.muted} strokeWidth={2.2} />
+                    </Tap>
+                    {showMaterialsAcc ? (
+                      <View style={mx.dmxAccBody}>
+                        {accordionMaterials.map((m, idx) => {
+                          const unitVal = m.actualPrice != null ? m.actualPrice : (Number(m.price) || 0);
+                          const qtyVal = Math.max(1, Number(m.qty) || 1);
+                          return (
+                            <View
+                              key={`acc_mat_${m.name}_${idx}`}
+                              style={{
+                                flexDirection: 'row',
+                                justifyContent: 'space-between',
+                                alignItems: 'flex-start',
+                                paddingVertical: 5,
+                                gap: 8,
+                                borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
+                                borderTopColor: C.line,
+                              }}
+                            >
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 13, fontWeight: '600', color: C.ink }} numberOfLines={2}>
+                                  {m.name}
+                                </Text>
+                                <Text style={{ fontSize: 12, color: C.muted, marginTop: 1 }}>
+                                  SL: {qtyVal} {m.unit || 'cái'}
+                                </Text>
                               </View>
-                              {i < tlSteps.length - 1 ? <View style={[mx.tlLine, i < tlCurIdx && !prevSuppressed && { backgroundColor: C.green }]} /> : null}
+                              <Text style={{ fontSize: 13, fontWeight: '700', color: m.isEstimatedRange ? C.goldInk : C.ink, fontVariant: ['tabular-nums'] }}>
+                                {m.isEstimatedRange
+                                  ? formatRangeVND(m.minPrice * qtyVal, m.maxPrice * qtyVal)
+                                  : formatVND(unitVal * qtyVal)}
+                              </Text>
                             </View>
-                            <View style={{ flex: 1, paddingLeft: 8, paddingBottom: i < tlSteps.length - 1 ? 16 : 0 }}>
-                              <Text style={[mx.tlTitle, !done && !current && { color: C.faint }, current && { color: meta.fg }]}>
-                                {stepFinalBill ? 'Nghiệm thu chi phí cuối · Cần bạn xác nhận' : `${step.label}${current && step.key === 'quoted' ? ' · Cần bạn duyệt' : ''}`}
-                              </Text>
-                              <Text style={ui.meta}>
-                                {quoteSkipped
-                                  ? 'Không phát sinh — bỏ qua bước duyệt'
-                                  : suppressedByPreQuote
-                                    ? 'Chờ bạn duyệt báo giá trước khi thợ di chuyển'
-                                    : at(step.key)
-                                      ? fmtDateTime(at(step.key))
-                                      : step.desc}
-                              </Text>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+
+                {/* Accordion: Lịch hẹn & Địa chỉ thực hiện */}
+                <View style={mx.dmxAccWrap}>
+                  <Tap style={mx.dmxAccHeader} onPress={() => setShowBookingInfo((v) => !v)} activeOpacity={0.7}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <AppIcon name="calendar-clock" size={17} color={C.primary} strokeWidth={2.1} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={mx.dmxAccTitle} numberOfLines={1}>
+                          Lịch hẹn · {o.dateLabel} ({o.slot})
+                        </Text>
+                      </View>
+                      {['pending', 'confirmed'].includes(o.status) && !cancelStatus.allowed ? (
+                        <Badge text="Sát giờ hẹn" fg={C.goldInk} bg={C.goldSoft} />
+                      ) : null}
+                    </View>
+                    <AppIcon name={showBookingInfo ? 'chevron-up' : 'chevron-down'} size={17} color={C.muted} strokeWidth={2.2} />
+                  </Tap>
+                  {showBookingInfo ? (
+                    <View style={mx.dmxAccBody}>
+                      {['pending', 'confirmed'].includes(o.status) && !cancelStatus.allowed ? (
+                        <View style={{ marginBottom: 8, padding: 8, borderRadius: 8, backgroundColor: C.card, borderWidth: 1, borderColor: C.line }}>
+                          <Text style={{ fontSize: 11.5, color: C.goldInk, lineHeight: 16 }}>
+                            Đã sát giờ hẹn (dưới {FREE_CANCEL_TEXT}): Quý khách không thể tự huỷ đơn để bảo đảm lịch trình của thợ. Vui lòng gọi {HOTLINE} nếu cần hỗ trợ.
+                          </Text>
+                        </View>
+                      ) : ['pending', 'confirmed'].includes(o.status) ? (
+                        <View style={{ marginBottom: 8, padding: 8, borderRadius: 8, backgroundColor: C.card, borderWidth: 1, borderColor: C.line }}>
+                          <Text style={{ fontSize: 11.5, color: C.ink2, lineHeight: 16 }}>
+                            Quý khách có thể huỷ đơn miễn phí trước giờ hẹn tối thiểu {FREE_CANCEL_TEXT}.
+                          </Text>
+                        </View>
+                      ) : null}
+                      <InfoLine icon="map-pin" label={`${customerDisplayName(o.address)} · ${o.address?.phone || ''}`} value={o.address?.full} />
+                      <InfoLine icon="credit-card" label="Thanh toán" value={o.payment} />
+                      {o.device ? (
+                        <InfoLine
+                          icon={catIcon(o.device.category)}
+                          label="Thiết bị tại nhà"
+                          value={`${catLabel(o.device.category)}${o.device.brand ? ` · ${o.device.brand}` : ''}${o.device.room ? ` (${o.device.room})` : ''}${o.device.serial ? ` · Số sê-ri: ${o.device.serial}` : ''}`}
+                        />
+                      ) : null}
+                      {o.siteCondition ? (
+                        <InfoLine icon="building-2" label="Vị trí thi công" value={o.siteCondition.label} />
+                      ) : null}
+                      {o.note ? <InfoLine icon="file-text" label="Ghi chú" value={o.note} /> : null}
+                      {o.outOfWarrantyReason ? <InfoLine icon="alert-triangle" label="Lý do ngoài bảo hành" value={o.outOfWarrantyReason} /> : null}
+                      {(() => {
+                        const oowEvidence = evidence.filter(
+                          (e) => e?.uri && (e.isOowUpload || /^\[Ngoài bảo hành\]/i.test(String(e.note || '').trim())),
+                        );
+                        if (!oowEvidence.length) return null;
+                        return (
+                          <View style={{ marginTop: 4, marginBottom: 4 }}>
+                            <Text style={{ fontSize: 12, color: C.redInk, fontWeight: '700', marginBottom: 6 }}>
+                              Ảnh minh chứng ngoài bảo hành ({oowEvidence.length})
+                            </Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                              {oowEvidence.map((ev, idx) => (
+                                <Tap
+                                  key={ev.id || `cust_oow_${idx}`}
+                                  style={mx.thumb}
+                                  onPress={() => setPreviewOrderPhoto({ uri: ev.uri, title: ev.note || 'Ảnh minh chứng ngoài bảo hành' })}
+                                  scaleTo={0.97}
+                                >
+                                  <Image source={{ uri: ev.uri }} style={{ width: '100%', height: '100%' }} />
+                                </Tap>
+                              ))}
                             </View>
                           </View>
                         );
-                      })}
+                      })()}
+                      {(o.attachments || []).length && o.status === 'quoted' && !o.quote ? (
+                        <View style={{ marginTop: 4, marginBottom: 4 }}>
+                          <Text style={{ fontSize: 12, color: C.muted, fontWeight: '600', marginBottom: 6 }}>Hình ảnh triệu chứng ban đầu</Text>
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                            {o.attachments.map((att) => (
+                              <Tap key={att.id} style={mx.thumb} onPress={() => att.uri && setPreviewOrderPhoto({ uri: att.uri, title: att.note || 'Hình ảnh triệu chứng ban đầu' })} scaleTo={0.97}>
+                                {att.uri ? <Image source={{ uri: att.uri }} style={{ width: '100%', height: '100%' }} /> : <AppIcon name="image" size={22} color={C.muted} />}
+                              </Tap>
+                            ))}
+                          </View>
+                        </View>
+                      ) : null}
+                      {(() => {
+                        const parentCode = o.warrantyOf || (o.originalRequestId ? s.orders.find((x) => String(x.dbRequestId) === String(o.originalRequestId))?.code : null);
+                        return parentCode ? (
+                          <Tap onPress={() => openRelatedOrder(parentCode)}><InfoLine icon="link" label={o.kind === 'followup' ? 'Tái khám cho đơn' : 'Bảo hành cho đơn'} value={`${parentCode} ›`} link /></Tap>
+                        ) : null;
+                      })()}
                     </View>
                   ) : null}
-                </>
-              );
-            })()}
-          </Card>
-        ) : null}
-
-        {o.tech ? (
-          <Card style={{ marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={mx.techAvatar}><AppIcon name="hard-hat" size={24} color={C.primary} strokeWidth={2.2} /></View>
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <Text style={mx.tlTitle}>{o.tech.name}</Text>
-                <Badge text="KTV chuyên trách" fg={C.primaryDark} bg={C.primarySoft} />
+                </View>
               </View>
-              <Text style={[ui.meta, { marginTop: 2 }]}>
-                {o.tech.code}{o.tech.rating != null ? ` · ★ ${o.tech.rating}` : " · Chưa có đánh giá"}
-                {o.tech.rating != null && o.tech.ratingCount ? ` (${Number(o.tech.ratingCount).toLocaleString('vi-VN')} đánh giá)` : ''}
-              </Text>
-              {o.lateCompensation && (o.lateCompensation.minutesLate || o.lateCompensation.amount) && o.lateCompensation.tier !== 'ok' ? (
-                <Text style={[ui.meta, { color: C.goldInk, fontWeight: '700', marginTop: 2 }]}>
-                  {o.lateCompensation.minutesLate ? `Đến nơi muộn ${o.lateCompensation.minutesLate} phút` : 'Đến nơi muộn so với giờ hẹn'}
-                </Text>
-              ) : o.arrivedAt ? (
-                <Text style={[ui.meta, { color: C.green, fontWeight: '700', marginTop: 2 }]}>Đã đến đúng chính sách giờ hẹn</Text>
-              ) : null}
             </View>
-            <IconBtn
-              icon="phone-call"
-              onPress={() => {
-                const techPhone = String(o.tech.phone || '').replace(/[^\d+]/g, '');
-                if (!techPhone) {
-                  u.alert('Chưa có số điện thoại', 'Số điện thoại kỹ thuật viên chưa sẵn sàng.', '📞');
-                  return;
-                }
-                Linking.openURL(`tel:${techPhone}`).catch(() => { });
-              }}
-              style={{ backgroundColor: C.greenSoft }}
-              label="Gọi thợ"
-            />
-          </Card>
-        ) : active ? (
-          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <AppIcon name="settings" size={18} color={C.primary} strokeWidth={2.2} />
-              <Text style={{ fontWeight: '800', color: C.primary, fontSize: 14 }}>Hệ thống đang điều phối Kỹ thuật viên</Text>
-            </View>
-            <Text style={{ color: C.ink2, marginTop: 6, fontSize: 12.5, lineHeight: 18 }}>
-              Hệ thống Minh Đức đang tự động điều phối Kỹ thuật viên chuyên trách gần bạn nhất để đảm bảo có mặt đúng khung giờ {o.slot}.
-            </Text>
-            <View style={{ marginTop: 8, gap: 4 }}>
-              <Text style={{ color: C.ink2, fontSize: 12, fontWeight: '600' }}>✓ Đúng chuyên môn kỹ thuật thiết bị</Text>
-              <Text style={{ color: C.ink2, fontSize: 12, fontWeight: '600' }}>✓ Phân bổ thợ khu vực {o.address?.area || o.address?.district || 'của bạn'}</Text>
-              {winfo.totalDays > 0 ? (
-                <Text style={{ color: C.ink2, fontSize: 12, fontWeight: '600' }}>✓ Cam kết bảo hành {winfo.totalDays} ngày sau dịch vụ</Text>
-              ) : null}
-            </View>
-          </Card>
+          </>
         ) : null}
 
-        {o.tech && Array.isArray(o.supportTechnicians) && o.supportTechnicians.length > 0 ? (
-          <Card style={{ marginTop: 10, backgroundColor: C.surface }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-              <AppIcon name="hard-hat" size={16} color={C.primary} strokeWidth={2.2} />
-              <Text style={{ fontSize: 13.5, fontWeight: '800', color: C.ink }}>
-                Kỹ thuật viên hỗ trợ ({o.supportTechnicians.length})
-              </Text>
-            </View>
-            {o.supportTechnicians.map((stTech, idx) => {
-              const catNames = resolveCategoryNamesByIds(stTech.categoryIds || stTech.category_ids, CATEGORIES);
-              const ratingVal = stTech.rating ?? stTech.ratingAverage ?? stTech.rating_average;
-              return (
-                <View
-                  key={stTech.technicianId || stTech.technician_id || `sup_${idx}`}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 10,
-                    paddingTop: idx > 0 ? 8 : 0,
-                    marginTop: idx > 0 ? 8 : 0,
-                    borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
-                    borderTopColor: C.line,
-                  }}
-                >
-                  <View style={{ width: 34, height: 34, borderRadius: 12, backgroundColor: C.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-                    <AppIcon name="user" size={17} color={C.primary} strokeWidth={2.1} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.ink }}>
-                        {stTech.name || stTech.fullName || stTech.full_name || 'Kỹ thuật viên hỗ trợ'}
+        {activeTab === 'tracking' ? (
+          <>
+            {/* ===== Thanh tiến trình 4 bước & Thông tin nhân viên thực hiện kiểu Điện Máy Xanh ===== */}
+            <View style={mx.dmxSection}>
+              {o.status === 'cancelled' ? (
+                <View style={{ padding: 12, borderRadius: R.md, backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.redBorder }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: C.redInk }}>Đơn hàng đã bị huỷ</Text>
+                  <Text style={{ fontSize: 12.5, color: C.ink2, marginTop: 4, lineHeight: 18 }}>
+                    {o.cancelReason || 'Đơn hàng đã được huỷ trước khi hoàn tất.'}
+                  </Text>
+                </View>
+              ) : (
+                <View style={mx.dmxStepperRow}>
+                  {DMX_STEPS.map((st, idx) => {
+                    const isDone = idx < dmxStepIdx || (idx === dmxStepIdx && (o.status === 'done' || o.status === 'pending_review'));
+                    const isCurrent = idx === dmxStepIdx && !isDone;
+                    const isActive = isDone || isCurrent;
+                    return (
+                      <React.Fragment key={st.key}>
+                        <View style={mx.dmxStepCol}>
+                          <View
+                            style={[
+                              mx.dmxStepCircle,
+                              isActive && mx.dmxStepCircleActive,
+                              isCurrent && mx.dmxStepCircleCurrent,
+                            ]}
+                          >
+                            <AppIcon
+                              name={st.icon}
+                              size={18}
+                              color={isActive ? '#FFFFFF' : C.faint}
+                              strokeWidth={2.2}
+                            />
+                          </View>
+                          <Text
+                            style={[
+                              mx.dmxStepLabel,
+                              isDone && { color: C.ink, fontWeight: '700' },
+                              isCurrent && { color: C.primary, fontWeight: '800' },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {st.label}
+                          </Text>
+                        </View>
+                        {idx < DMX_STEPS.length - 1 ? (
+                          <View
+                            style={[
+                              mx.dmxStepConnector,
+                              idx < dmxStepIdx && { backgroundColor: C.primary },
+                            ]}
+                          />
+                        ) : null}
+                      </React.Fragment>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* Thông tin nhân viên thực hiện */}
+              {o.tech ? (
+                <View style={{ marginTop: 20 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <View style={mx.dmxTechAvatar}>
+                      {o.tech.avatar ? (
+                        <Image source={{ uri: o.tech.avatar }} style={{ width: '100%', height: '100%' }} />
+                      ) : (
+                        <AppIcon name="hard-hat" size={24} color={C.primary} strokeWidth={2.2} />
+                      )}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 12, color: C.muted, fontWeight: '500' }}>Nhân viên thực hiện</Text>
+                      <Text style={{ fontSize: 16, fontWeight: '800', color: C.ink, marginTop: 2 }} numberOfLines={1}>
+                        {o.tech.name}
                       </Text>
-                      <Badge text="Hỗ trợ" fg={C.primary} bg={C.primarySoft} />
                     </View>
-                    <Text style={[ui.meta, { marginTop: 2 }]}>
-                      {ratingVal != null ? `★ ${Number(ratingVal).toFixed(1)}` : 'Đội ngũ Minh Đức'}
-                      {catNames.length ? ` · ${catNames.join(', ')}` : ''}
-                    </Text>
+                    <Tap style={mx.dmxCallBtn} onPress={callTechnician} activeOpacity={0.8}>
+                      <AppIcon name="phone" size={14} color="#FFFFFF" strokeWidth={2.3} />
+                      <Text style={mx.dmxCallBtnText}>Gọi điện</Text>
+                    </Tap>
+                  </View>
+
+                  {/* Điểm sao & Tổng đánh giá / Mã KTV */}
+                  <View style={mx.dmxTechStats}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 11.5, color: C.muted }}>Điểm sao trung bình</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 }}>
+                        <AppIcon name="star" size={14} color="#F59E0B" strokeWidth={2.4} />
+                        <Text style={{ fontSize: 14.5, fontWeight: '800', color: C.ink }}>
+                          {o.tech.rating != null ? Number(o.tech.rating).toFixed(1) : 'Chưa có'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={{ width: 1, backgroundColor: C.line, marginHorizontal: 14, marginVertical: 2 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 11.5, color: C.muted }}>
+                        {o.tech.ratingCount ? 'Tổng lượt đánh giá' : 'Mã kỹ thuật viên'}
+                      </Text>
+                      <Text style={{ fontSize: 14.5, fontWeight: '800', color: C.ink, marginTop: 3 }}>
+                        {o.tech.ratingCount ? Number(o.tech.ratingCount).toLocaleString('vi-VN') : (o.tech.code || 'KTV Minh Đức')}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Hộp thông tin lịch hẹn & đơn vị thực hiện */}
+                  <View style={mx.dmxTechInfoBox}>
+                    <View style={mx.dmxTechInfoRow}>
+                      <Text style={mx.dmxTechInfoLabel}>Thời gian đặt hẹn:</Text>
+                      <Text style={mx.dmxTechInfoVal}>{o.slot} · {o.dateLabel}</Text>
+                    </View>
+                    {o.address?.full ? (
+                      <View style={mx.dmxTechInfoRow}>
+                        <Text style={mx.dmxTechInfoLabel}>Địa chỉ thực hiện:</Text>
+                        <Text style={mx.dmxTechInfoVal} numberOfLines={2}>{o.address.full}</Text>
+                      </View>
+                    ) : null}
+                    <View style={[mx.dmxTechInfoRow, { alignItems: 'center' }]}>
+                      <Text style={mx.dmxTechInfoLabel}>Đối tác thực hiện:</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1 }}>
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: C.ink }} numberOfLines={1}>Thợ Minh Đức</Text>
+                        <AppIcon name="shield-check" size={15} color={C.primary} strokeWidth={2.3} />
+                      </View>
+                    </View>
+                    {o.lateCompensation && (o.lateCompensation.minutesLate || o.lateCompensation.amount) && o.lateCompensation.tier !== 'ok' ? (
+                      <Text style={{ fontSize: 12, color: C.goldInk, fontWeight: '700', marginTop: 2 }}>
+                        {o.lateCompensation.minutesLate ? `Đến nơi muộn ${o.lateCompensation.minutesLate} phút` : 'Đến nơi muộn so với giờ hẹn'}
+                      </Text>
+                    ) : o.arrivedAt ? (
+                      <Text style={{ fontSize: 12, color: C.green, fontWeight: '700', marginTop: 2 }}>
+                        ✓ Đã đến đúng chính sách giờ hẹn
+                      </Text>
+                    ) : null}
                   </View>
                 </View>
-              );
-            })}
-            <Text style={[ui.meta, { marginTop: 8, color: C.muted, fontStyle: 'italic' }]}>
-              Liên hệ hỗ trợ qua thợ chính phụ trách đơn.
-            </Text>
-          </Card>
-        ) : null}
-
-        <Card style={{ marginTop: 12 }}>
-          <Tap onPress={() => setShowBookingInfo((v) => !v)} activeOpacity={0.75}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1 }}>
-                <AppIcon name="calendar-clock" size={16} color={C.primary} strokeWidth={2.2} />
-                <Text style={[mx.tlTitle, { marginBottom: 0 }]}>Lịch hẹn</Text>
-                {['pending', 'confirmed'].includes(o.status) && !cancelStatus.allowed ? (
-                  <Badge text="Sát giờ hẹn" fg={C.goldInk} bg={C.goldSoft} />
-                ) : null}
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.primary }}>
-                  {showBookingInfo ? 'Thu gọn' : 'Chi tiết'}
-                </Text>
-                <View style={{ transform: [{ rotate: showBookingInfo ? '-90deg' : '90deg' }] }}>
-                  <AppIcon name="chevron-right" size={14} color={C.primary} strokeWidth={2.3} />
-                </View>
-              </View>
-            </View>
-            <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.ink, marginTop: 6 }}>
-              {o.dateLabel} · {o.slot}
-            </Text>
-            {!showBookingInfo ? (
-              <Text style={[ui.meta, { marginTop: 3 }]} numberOfLines={1}>
-                {[o.address?.full, o.payment].filter(Boolean).join(' · ')}
-              </Text>
-            ) : null}
-          </Tap>
-
-          {showBookingInfo ? (
-            <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line }}>
-              {['pending', 'confirmed'].includes(o.status) && !cancelStatus.allowed ? (
-                <View style={{ marginBottom: 8, padding: 8, borderRadius: 8, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }}>
-                  <Text style={{ fontSize: 11.5, color: C.goldInk, lineHeight: 16 }}>
-                    Đã sát giờ hẹn (dưới {FREE_CANCEL_TEXT}): Quý khách không thể tự huỷ đơn để bảo đảm lịch trình của thợ. Vui lòng gọi {HOTLINE} nếu cần hỗ trợ.
-                  </Text>
-                </View>
-              ) : ['pending', 'confirmed'].includes(o.status) ? (
-                <View style={{ marginBottom: 8, padding: 8, borderRadius: 8, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }}>
-                  <Text style={{ fontSize: 11.5, color: C.ink2, lineHeight: 16 }}>
-                    Quý khách có thể huỷ đơn miễn phí trước giờ hẹn tối thiểu {FREE_CANCEL_TEXT}.
-                  </Text>
-                </View>
-              ) : null}
-              <InfoLine icon="map-pin" label={`${customerDisplayName(o.address)} · ${o.address?.phone || ''}`} value={o.address?.full} />
-              <InfoLine icon="credit-card" label="Thanh toán" value={o.payment} />
-              {o.device ? (
-                <InfoLine
-                  icon={catIcon(o.device.category)}
-                  label="Thiết bị tại nhà"
-                  value={`${catLabel(o.device.category)}${o.device.brand ? ` · ${o.device.brand}` : ''}${o.device.room ? ` (${o.device.room})` : ''}${o.device.serial ? ` · Số sê-ri: ${o.device.serial}` : ''}`}
-                />
-              ) : null}
-              {o.siteCondition ? (
-                <InfoLine icon="building-2" label="Vị trí thi công" value={o.siteCondition.label} />
-              ) : null}
-              {o.note ? <InfoLine icon="file-text" label="Ghi chú" value={o.note} /> : null}
-              {o.outOfWarrantyReason ? <InfoLine icon="alert-triangle" label="Lý do ngoài bảo hành" value={o.outOfWarrantyReason} /> : null}
-              {(() => {
-                const oowEvidence = evidence.filter(
-                  (e) => e?.uri && (e.isOowUpload || /^\[Ngoài bảo hành\]/i.test(String(e.note || '').trim())),
-                );
-                if (!oowEvidence.length) return null;
-                return (
-                  <View style={{ marginTop: 4, marginBottom: 4 }}>
-                    <Text style={{ fontSize: 12, color: C.redInk, fontWeight: '700', marginBottom: 6 }}>
-                      Ảnh minh chứng ngoài bảo hành ({oowEvidence.length})
+              ) : active ? (
+                <View style={{ marginTop: 18 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <AppIcon name="settings" size={18} color={C.primary} strokeWidth={2.2} />
+                    <Text style={{ fontWeight: '800', color: C.primary, fontSize: 14.5 }}>
+                      Hệ thống đang điều phối Kỹ thuật viên
                     </Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                      {oowEvidence.map((ev, idx) => (
-                        <Tap
-                          key={ev.id || `cust_oow_${idx}`}
-                          style={mx.thumb}
-                          onPress={() => setPreviewOrderPhoto({ uri: ev.uri, title: ev.note || 'Ảnh minh chứng ngoài bảo hành' })}
-                          scaleTo={0.97}
-                        >
-                          <Image source={{ uri: ev.uri }} style={{ width: '100%', height: '100%' }} />
+                  </View>
+                  <Text style={{ color: C.ink2, marginTop: 6, fontSize: 12.5, lineHeight: 18 }}>
+                    Hệ thống Minh Đức đang tự động điều phối Kỹ thuật viên chuyên trách gần bạn nhất để đảm bảo có mặt đúng khung giờ {o.slot}.
+                  </Text>
+                  <View style={mx.dmxTechInfoBox}>
+                    <View style={mx.dmxTechInfoRow}>
+                      <Text style={mx.dmxTechInfoLabel}>Thời gian đặt hẹn:</Text>
+                      <Text style={mx.dmxTechInfoVal}>{o.slot} · {o.dateLabel}</Text>
+                    </View>
+                    {o.address?.full ? (
+                      <View style={mx.dmxTechInfoRow}>
+                        <Text style={mx.dmxTechInfoLabel}>Địa chỉ thực hiện:</Text>
+                        <Text style={mx.dmxTechInfoVal} numberOfLines={2}>{o.address.full}</Text>
+                      </View>
+                    ) : null}
+                    <View style={mx.dmxTechInfoRow}>
+                      <Text style={mx.dmxTechInfoLabel}>Đối tác thực hiện:</Text>
+                      <Text style={mx.dmxTechInfoVal}>Thợ Minh Đức</Text>
+                    </View>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            <View style={{ paddingHorizontal: 16 }}>
+              <TrackingCard order={o} paused={!screenActive} />
+
+              {o.tech && Array.isArray(o.supportTechnicians) && o.supportTechnicians.length > 0 ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                    <AppIcon name="hard-hat" size={16} color={C.primary} strokeWidth={2.2} />
+                    <Text style={{ fontSize: 13.5, fontWeight: '800', color: C.ink }}>
+                      Kỹ thuật viên hỗ trợ ({o.supportTechnicians.length})
+                    </Text>
+                  </View>
+                  {o.supportTechnicians.map((stTech, idx) => {
+                    const catNames = resolveCategoryNamesByIds(stTech.categoryIds || stTech.category_ids, CATEGORIES);
+                    const ratingVal = stTech.rating ?? stTech.ratingAverage ?? stTech.rating_average;
+                    return (
+                      <View
+                        key={stTech.technicianId || stTech.technician_id || `sup_${idx}`}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          paddingTop: idx > 0 ? 8 : 0,
+                          marginTop: idx > 0 ? 8 : 0,
+                          borderTopWidth: idx > 0 ? StyleSheet.hairlineWidth : 0,
+                          borderTopColor: C.line,
+                        }}
+                      >
+                        <View style={{ width: 34, height: 34, borderRadius: 12, backgroundColor: C.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+                          <AppIcon name="user" size={17} color={C.primary} strokeWidth={2.1} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.ink }}>
+                              {stTech.name || stTech.fullName || stTech.full_name || 'Kỹ thuật viên hỗ trợ'}
+                            </Text>
+                            <Badge text="Hỗ trợ" fg={C.primary} bg={C.primarySoft} />
+                          </View>
+                          <Text style={[ui.meta, { marginTop: 2 }]}>
+                            {ratingVal != null ? `★ ${Number(ratingVal).toFixed(1)}` : 'Đội ngũ Minh Đức'}
+                            {catNames.length ? ` · ${catNames.join(', ')}` : ''}
+                          </Text>
+                        </View>
+                      </View>
+                    );
+                  })}
+                  <Text style={[ui.meta, { marginTop: 8, color: C.muted, fontStyle: 'italic' }]}>
+                    Liên hệ hỗ trợ qua thợ chính phụ trách đơn.
+                  </Text>
+                </Card>
+              ) : null}
+
+              {o.status === 'repairing' && o.externalPriceState === 'finalized' ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.green }}>
+                  <Text style={{ fontWeight: '800', color: C.greenInk, fontSize: 14 }}>
+                    Đã chốt tổng hoá đơn {formatVND(orderTotal(o))}
+                  </Text>
+                  <Text style={{ color: C.ink2, marginTop: 4, lineHeight: 20, fontSize: 13 }}>
+                    Kỹ thuật viên đang hoàn tất danh mục kiểm tra an toàn & bàn giao thiết bị để mở cổng thanh toán.
+                  </Text>
+                </Card>
+              ) : null}
+              {o.status === 'repairing' && getPendingExternalEstimates(o).length > 0 ? (
+                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
+                  <Text style={{ fontWeight: '800', color: C.goldInk, fontSize: 13.5 }}>
+                    Có {getPendingExternalEstimates(o).length} vật tư báo giá dao động đang chờ chốt
+                  </Text>
+                  <Text style={{ color: C.ink2, marginTop: 4, lineHeight: 19, fontSize: 12.5 }}>
+                    Khi lắp đặt xong, thợ sẽ cập nhật mức giá cuối cùng của vật tư để bạn xác nhận tổng hoá đơn trước khi bàn giao & thanh toán.
+                  </Text>
+                </Card>
+              ) : null}
+
+              {o.status !== 'cancelled' ? (
+                <Card style={{ marginTop: 12 }}>
+                  {(() => {
+                    const isPreQuote = o.status === 'quoted' && !o.travelStartedAt && !o.arrivedAt && !o.checkIn;
+                    const safeCurIdx = Math.max(0, tlCurIdx);
+                    const curStep = tlSteps[safeCurIdx] || tlSteps[0];
+                    const isConfirmFinalBillStep = Boolean(curStep?.key === 'repairing' && o.status === 'quoted' && o.quote?.isExternalFinalization);
+                    const displayStepNo = isPreQuote ? 2 : Math.min(tlSteps.length, safeCurIdx + 1);
+                    const curStepTitle = isConfirmFinalBillStep
+                      ? 'Nghiệm thu chi phí cuối · Cần bạn xác nhận'
+                      : `${curStep?.label || meta.label}${o.status === 'quoted' && curStep?.key === 'quoted' ? ' · Cần bạn duyệt' : ''}`;
+                    const curStepTs = curStep?.key ? at(curStep.key) : null;
+                    return (
+                      <>
+                        <Tap onPress={() => setShowOrderSteps((v) => !v)} activeOpacity={0.75}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                              <Text style={[mx.tlTitle, { marginBottom: 0 }]}>Chi tiết tiến độ</Text>
+                              <Badge
+                                text={`Bước ${displayStepNo}/${tlSteps.length}`}
+                                fg={o.status === 'done' ? C.greenInk : meta.fg}
+                                bg={o.status === 'done' ? C.greenSoft : C.primarySoft}
+                              />
+                            </View>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                              <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.primary }}>
+                                {showOrderSteps ? 'Thu gọn' : 'Xem tất cả'}
+                              </Text>
+                              <AppIcon name={showOrderSteps ? 'chevron-up' : 'chevron-down'} size={15} color={C.primary} strokeWidth={2.3} />
+                            </View>
+                          </View>
+                          <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: o.status === 'done' ? C.greenInk : meta.fg, flex: 1 }} numberOfLines={1}>
+                              {curStepTitle}
+                            </Text>
+                            <Text style={[ui.meta, { marginTop: 0 }]} numberOfLines={1}>
+                              {curStepTs ? fmtDateTime(curStepTs) : (o.status === 'done' && o.doneAt ? fmtDateTime(o.doneAt) : 'Đang xử lý')}
+                            </Text>
+                          </View>
+                          {!showOrderSteps && curStep?.desc ? (
+                            <Text style={[ui.meta, { marginTop: 2 }]} numberOfLines={2}>
+                              {curStep.desc}
+                            </Text>
+                          ) : null}
                         </Tap>
-                      ))}
-                    </View>
-                  </View>
-                );
-              })()}
-              {(o.attachments || []).length && o.status === 'quoted' && !o.quote ? (
-                <View style={{ marginTop: 4, marginBottom: 4 }}>
-                  <Text style={{ fontSize: 12, color: C.muted, fontWeight: '600', marginBottom: 6 }}>Hình ảnh triệu chứng ban đầu</Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {o.attachments.map((att) => (
-                      <Tap key={att.id} style={mx.thumb} onPress={() => att.uri && setPreviewOrderPhoto({ uri: att.uri, title: att.note || 'Hình ảnh triệu chứng ban đầu' })} scaleTo={0.97}>
-                        {att.uri ? <Image source={{ uri: att.uri }} style={{ width: '100%', height: '100%' }} /> : <AppIcon name="image" size={22} color={C.muted} />}
-                      </Tap>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-              {(() => {
-                const parentCode = o.warrantyOf || (o.originalRequestId ? s.orders.find((x) => String(x.dbRequestId) === String(o.originalRequestId))?.code : null);
-                return parentCode ? (
-                  <Tap onPress={() => openRelatedOrder(parentCode)}><InfoLine icon="link" label={o.kind === 'followup' ? 'Tái khám cho đơn' : 'Bảo hành cho đơn'} value={`${parentCode} ›`} link /></Tap>
-                ) : null;
-              })()}
-            </View>
-          ) : null}
-        </Card>
 
-        <Text style={mx.sec}>Dịch vụ</Text>
-        {orderItems.map((it) => {
-          const svc = getService(it.id);
-          const baseItem = svc || { id: it.id, name: it.name || 'Dịch vụ kỹ thuật', price: it.price ?? 0, icon: 'wrench' };
-          const rowItem = it.price != null ? { ...baseItem, price: it.price } : baseItem;
-          return <ServiceRow key={it.id} item={rowItem} right={<Text style={{ fontWeight: '800', color: C.ink2 }}>x{it.qty}</Text>} />;
-        })}
+                        {showOrderSteps ? (
+                          <View style={{ marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.line }}>
+                            {tlSteps.map((step, i) => {
+                              const quoteSkipped = step.key === 'quoted'
+                                && tlCurIdx > i
+                                && !(o.history || []).some((h) => h.status === 'quoted');
+                              const suppressedByPreQuote = isPreQuote && ['onway', 'diagnosing'].includes(step.key);
+                              const done = !suppressedByPreQuote && (i < tlCurIdx || (i === tlCurIdx && o.status === 'done') || quoteSkipped);
+                              const current = i === tlCurIdx && o.status !== 'done' && !quoteSkipped;
+                              const prevSuppressed = isPreQuote && ['onway', 'diagnosing'].includes(tlSteps[i + 1]?.key);
+                              const stepFinalBill = current && step.key === 'repairing' && o.status === 'quoted' && o.quote?.isExternalFinalization;
+                              return (
+                                <View key={step.key} style={{ flexDirection: 'row' }}>
+                                  <View style={{ width: 28, alignItems: 'center' }}>
+                                    <View style={[
+                                      mx.tlDot,
+                                      done && { backgroundColor: C.green, borderColor: C.green },
+                                      current && { backgroundColor: meta.fg, borderColor: meta.fg },
+                                    ]}>
+                                      {done ? <Text style={{ color: '#fff', fontSize: 11, fontWeight: '900' }}>✓</Text> : current ? <Text style={{ color: '#fff', fontSize: 10, fontWeight: '900' }}>●</Text> : null}
+                                    </View>
+                                    {i < tlSteps.length - 1 ? <View style={[mx.tlLine, i < tlCurIdx && !prevSuppressed && { backgroundColor: C.green }]} /> : null}
+                                  </View>
+                                  <View style={{ flex: 1, paddingLeft: 8, paddingBottom: i < tlSteps.length - 1 ? 16 : 0 }}>
+                                    <Text style={[mx.tlTitle, !done && !current && { color: C.faint }, current && { color: meta.fg }]}>
+                                      {stepFinalBill ? 'Nghiệm thu chi phí cuối · Cần bạn xác nhận' : `${step.label}${current && step.key === 'quoted' ? ' · Cần bạn duyệt' : ''}`}
+                                    </Text>
+                                    <Text style={ui.meta}>
+                                      {quoteSkipped
+                                        ? 'Không phát sinh — bỏ qua bước duyệt'
+                                        : suppressedByPreQuote
+                                          ? 'Chờ bạn duyệt báo giá trước khi thợ di chuyển'
+                                          : at(step.key)
+                                            ? fmtDateTime(at(step.key))
+                                            : step.desc}
+                                    </Text>
+                                  </View>
+                                </View>
+                              );
+                            })}
+                          </View>
+                        ) : null}
+                      </>
+                    );
+                  })()}
+                </Card>
+              ) : null}
 
         {/* ===== Thông tin thợ gửi lên & ảnh triệu chứng ban đầu ===== */}
         {(() => {
@@ -2051,10 +2372,15 @@ export function OrderScreen({ params }) {
             </Card>
           );
         })() : null}
+            </View>
+          </>
+        ) : null}
 
-        {o.kind !== 'warranty' && o.kind !== 'followup' ? (
-          <Card style={{ marginTop: 12 }}>
-            <Text style={[mx.tlTitle, { marginBottom: 6 }]}>Chi tiết chi phí & thanh toán</Text>
+        {activeTab === 'info' ? (
+          <>
+            {o.kind !== 'warranty' && o.kind !== 'followup' ? (
+              <View style={[mx.dmxSection, { marginTop: 10 }]}>
+                <Text style={[mx.dmxSectionTitle, { marginBottom: 8 }]}>Chi tiết thanh toán</Text>
             {o.status === 'cancelled' ? (
               <>
                 {(o.inspectionFee || 0) > 0 ? (
@@ -2206,24 +2532,43 @@ export function OrderScreen({ params }) {
             {(() => {
               const totalDisplay = o.status === 'cancelled' ? formatVND(o.inspectionFee || 0) : formatOrderTotal(o);
               const isRangeTotal = totalDisplay.includes('–');
+              const isEstTotal = o.status !== 'cancelled' &&
+                ((o.quote &&
+                  !o.quote.rejectReason &&
+                  !o.quote.revisionRequested &&
+                  o.quote.status !== 'REJECTED' &&
+                  o.quote.hasEstimatedRange) ||
+                  (!(o.quote && !o.quote.rejectReason && !o.quote.revisionRequested && o.quote.status !== 'REJECTED' && o.quote.isExternalFinalization && !o.quote.hasEstimatedRange) &&
+                    o.quote?.approvedHasEstimatedRange &&
+                    (getPendingExternalEstimates(o).length > 0 || o.quote?.revisionRequested)));
+              const paidDisplay = o.status === 'cancelled'
+                ? (isPaid(o) ? (o.bill?.paidAmount || o.inspectionFee || 0) : 0)
+                : (isPaid(o) ? (o.bill?.paidAmount || orderTotal(o)) : (o.bill?.paidAmount || 0));
+              const remainDisplay = o.status === 'cancelled'
+                ? (isPaid(o) ? 0 : (o.inspectionFee || 0))
+                : (isPaid(o) ? 0 : amountRemaining(o));
               return (
-                <View style={mx.totalRow}>
-                  <Text style={{ fontWeight: '800', fontSize: 15, color: C.ink, flex: 1 }}>
-                    {o.status !== 'cancelled' &&
-                      ((o.quote &&
-                        !o.quote.rejectReason &&
-                        !o.quote.revisionRequested &&
-                        o.quote.status !== 'REJECTED' &&
-                        o.quote.hasEstimatedRange) ||
-                        (!(o.quote && !o.quote.rejectReason && !o.quote.revisionRequested && o.quote.status !== 'REJECTED' && o.quote.isExternalFinalization && !o.quote.hasEstimatedRange) &&
-                          o.quote?.approvedHasEstimatedRange &&
-                          (getPendingExternalEstimates(o).length > 0 || o.quote?.revisionRequested)))
-                      ? 'Tổng thanh toán (dự kiến)'
-                      : 'Tổng thanh toán'}
-                  </Text>
-                  <Text style={[ui.price, { fontSize: isRangeTotal ? 18 : 20, flexShrink: 0, textAlign: 'right', fontVariant: ['tabular-nums'] }]}>
-                    {totalDisplay}
-                  </Text>
+                <View style={mx.dmxPaySummary}>
+                  <View style={mx.dmxPayRow}>
+                    <Text style={mx.dmxPayLabel}>
+                      {isEstTotal ? 'Tổng giá trị đơn hàng (dự kiến):' : 'Tổng giá trị đơn hàng:'}
+                    </Text>
+                    <Text style={[mx.dmxPayVal, isRangeTotal && { fontSize: 14 }]}>
+                      {totalDisplay}
+                    </Text>
+                  </View>
+                  <View style={mx.dmxPayRow}>
+                    <Text style={mx.dmxPayLabel}>Tổng tiền đã thanh toán:</Text>
+                    <Text style={[mx.dmxPayVal, { color: C.ink2 }]}>
+                      {formatVND(paidDisplay)}
+                    </Text>
+                  </View>
+                  <View style={mx.dmxPayRow}>
+                    <Text style={[mx.dmxPayLabel, { color: C.ink, fontWeight: '700' }]}>Số tiền còn lại phải trả:</Text>
+                    <Text style={[mx.dmxPayVal, { color: C.red, fontSize: 16 }]}>
+                      {isRangeTotal && !isPaid(o) && paidDisplay === 0 ? totalDisplay : formatVND(remainDisplay)}
+                    </Text>
+                  </View>
                 </View>
               );
             })()}
@@ -2322,138 +2667,10 @@ export function OrderScreen({ params }) {
                 </Text>
               </View>
             ) : null}
-          </Card>
-        ) : null}
-
-        {o.kind !== 'warranty' && o.kind !== 'followup' && o.status !== 'cancelled' ? (() => {
-          const isNotStarted = Boolean(winfo.notStarted || winfo.reason === 'WARRANTY_NOT_STARTED');
-          const isActivePending = Boolean(winfo.pending && winfo.stillValid);
-          const hasServicePeriod = o.status === 'done' && winfo.totalDays > 0 && !winfo.noWarranty;
-          const statusMeta = winfo.ok
-            ? { label: 'Còn hiệu lực', fg: C.greenInk, bg: C.greenSoft, accent: C.green, icon: 'shield-check' }
-            : isNotStarted
-              ? { label: 'Chờ kích hoạt', fg: C.primary, bg: C.primarySoft, accent: C.primary, icon: 'clock' }
-              : winfo.openCode
-                ? { label: 'Đang bảo hành', fg: C.goldInk, bg: C.goldSoft, accent: C.gold, icon: 'wrench' }
-                : winfo.isCutoff
-                  ? { label: 'Quá giờ ngày cuối', fg: C.redInk, bg: C.redSoft, accent: C.red, icon: 'alert-triangle' }
-                  : winfo.noWarranty
-                    ? { label: 'Không áp dụng', fg: C.muted, bg: C.surface, accent: null, icon: 'info' }
-                    : winfo.pending
-                      ? { label: 'Chưa bắt đầu', fg: C.primary, bg: C.primarySoft, accent: C.primary, icon: 'clock' }
-                      : { label: 'Hết hiệu lực', fg: C.muted, bg: C.surface, accent: null, icon: 'shield-alert' };
-          const displayStartMs = winfo.startsAt || o.warrantyStartAt || o.doneAt;
-          const displayEndMs = winfo.until || o.warrantyEndAt;
-          const daysLeftDisplay = (winfo.ok || isActivePending || isNotStarted) ? (winfo.daysLeft ?? winfo.totalDays) : 0;
-          const ratio = winfo.totalDays > 0 ? Math.max(0, Math.min(1, daysLeftDisplay / winfo.totalDays)) : 0;
-          const showCertBtn = hasServicePeriod;
-          const showRequestBtn = o.status === 'done' && !winfo.openCode && !winfo.noWarranty && (winfo.ok || winfo.isCutoff || isNotStarted);
-          return (
-            <Card
-              style={[
-                { marginTop: 12, backgroundColor: C.card, borderColor: C.line },
-                statusMeta.accent && { borderLeftWidth: 3.5, borderLeftColor: statusMeta.accent },
-              ]}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-                <IconBox
-                  icon={statusMeta.icon}
-                  size={40}
-                  bg={statusMeta.bg}
-                  color={statusMeta.fg}
-                  radius={13}
-                />
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <Text style={[mx.tlTitle, { flex: 1, marginBottom: 0 }]}>
-                      {winfo.totalDays > 0
-                        ? `Bảo hành ${winfo.totalDays} ngày${o.customerTierLabel ? ` · Hạng ${o.customerTierLabel}` : ''}`
-                        : 'Chính sách bảo hành'}
-                    </Text>
-                    <Badge text={statusMeta.label} fg={statusMeta.fg} bg={statusMeta.bg} />
-                  </View>
-                  <Text style={[ui.meta, { marginTop: 4, lineHeight: 18 }, winfo.ok && { color: C.greenInk, fontWeight: '700' }]}>
-                    {winfo.text}
-                  </Text>
-                </View>
               </View>
+            ) : null}
 
-              {hasServicePeriod ? (
-                <View style={{ marginTop: 10, padding: 10, borderRadius: R.sm, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <Text style={[ui.meta, { color: C.ink2, flex: 1 }]}>
-                      Hiệu lực: {displayStartMs ? fmtDate(displayStartMs) : '—'} → {displayEndMs ? fmtDate(displayEndMs) : '—'}
-                    </Text>
-                    <Text style={{ fontSize: 12.5, fontWeight: '800', color: winfo.ok ? C.greenInk : isNotStarted ? C.primary : C.ink2 }}>
-                      {daysLeftDisplay}/{winfo.totalDays} ngày
-                    </Text>
-                  </View>
-                  <Progress
-                    value={ratio}
-                    color={winfo.ok ? C.green : isNotStarted ? C.primary : isActivePending ? C.gold : C.muted}
-                    style={{ marginTop: 6, height: 5 }}
-                  />
-                </View>
-              ) : null}
-
-              {winfo.noWorkingDaysLeft ? (
-                <View style={{ marginTop: 10, padding: 10, borderRadius: R.sm, backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.redBorder }}>
-                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.redInk, lineHeight: 18 }}>
-                    Không còn ngày làm việc trong thời hạn, vui lòng gọi hotline {winfo.supportHotline || HOTLINE} để được hỗ trợ tiếp nhận bảo hành.
-                  </Text>
-                </View>
-              ) : null}
-
-              {(showCertBtn || showRequestBtn) ? (
-                <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                  {showCertBtn ? (
-                    <Btn
-                      title="Phiếu bảo hành điện tử"
-                      variant="outline"
-                      small
-                      style={{ flex: 1 }}
-                      onPress={() => setShowCertificate(true)}
-                    />
-                  ) : null}
-                  {showRequestBtn ? (
-                    <Btn
-                      title="Yêu cầu bảo hành"
-                      variant={(winfo.ok || winfo.isCutoff) ? 'primary' : 'soft'}
-                      small
-                      style={{ flex: 1 }}
-                      onPress={() => {
-                        if (winfo.ok || winfo.isCutoff) {
-                          requestWarranty();
-                          return;
-                        }
-                        u.dialog({
-                          icon: 'clock',
-                          title: 'Bảo hành chờ kích hoạt',
-                          message: `${winfo.text}${displayStartMs ? `\n\nThời gian hiệu lực: ${fmtDate(displayStartMs)}${displayEndMs ? ` – ${fmtDate(displayEndMs)}` : ''}.` : ''}\nNếu thiết bị gặp sự cố khẩn cấp ngay sau khi sửa, vui lòng gọi tổng đài ${HOTLINE} để được hỗ trợ ngay.`,
-                          actions: [
-                            { label: 'Đã hiểu', variant: 'ghost' },
-                            { label: `Gọi tổng đài ${HOTLINE}`, onPress: u.call },
-                          ],
-                        });
-                      }}
-                    />
-                  ) : null}
-                </View>
-              ) : null}
-
-              {winfo.openCode ? (
-                <Btn
-                  title={`Xem đơn bảo hành ${winfo.openCode}`}
-                  variant="soft"
-                  small
-                  style={{ marginTop: 10 }}
-                  onPress={() => openRelatedOrder(winfo.openCode)}
-                />
-              ) : null}
-            </Card>
-          );
-        })() : null}
-
+            <View style={{ paddingHorizontal: 16 }}>
         {o.kind !== 'warranty' && o.kind !== 'followup' && o.status !== 'cancelled' ? (() => {
           const matWarranties = (o.materialWarranties && o.materialWarranties.length)
             ? o.materialWarranties
@@ -2561,8 +2778,9 @@ export function OrderScreen({ params }) {
             {o.rating.text ? <Text style={[ui.meta, { fontSize: 14, color: C.ink2, marginTop: 6 }]}>{o.rating.text}</Text> : null}
           </Card>
         ) : null}
-
-        <Text style={[ui.meta, { textAlign: 'center', marginTop: 16 }]}>Đặt lúc {fmtDateTime(o.createdAt)}</Text>
+            </View>
+          </>
+        ) : null}
       </ScrollView>
 
       {(canEdit || canCancel || showCashConfirmBtn || (o.status === 'done' && o.kind !== 'warranty' && o.kind !== 'followup') || (o.status === 'cancelled' && o.kind !== 'warranty' && o.kind !== 'followup') || ((o.kind === 'warranty' || o.kind === 'followup') && !active)) ? (
@@ -3878,4 +4096,217 @@ const mx = StyleSheet.create({
   dayLabel: { fontSize: 12, color: C.muted, fontWeight: '600' },
   dayDate: { fontSize: 14, color: C.ink, fontWeight: '800', marginTop: 2 },
   bigAvatar: { width: 92, height: 92, borderRadius: 32, backgroundColor: C.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  // --- Giao diện Chi tiết đơn hàng 2 tab kiểu Điện Máy Xanh ---
+  dmxTabBar: {
+    flexDirection: 'row',
+    backgroundColor: C.card,
+    borderBottomWidth: 1,
+    borderBottomColor: C.line,
+  },
+  dmxTabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 13,
+    position: 'relative',
+  },
+  dmxTabText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: C.muted,
+  },
+  dmxTabTextActive: {
+    color: C.navy,
+    fontWeight: '800',
+  },
+  dmxTabIndicator: {
+    position: 'absolute',
+    bottom: 0,
+    left: 28,
+    right: 28,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#F59E0B',
+  },
+  dmxSection: {
+    backgroundColor: C.card,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: C.line,
+  },
+  dmxSectionTitle: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: C.ink,
+  },
+  dmxMetaLabel: {
+    fontSize: 13.5,
+    color: C.muted,
+  },
+  dmxMetaValue: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: C.ink,
+  },
+  dmxServiceItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  dmxServiceThumb: {
+    width: 54,
+    height: 54,
+    borderRadius: 12,
+    backgroundColor: C.primarySoft,
+    borderWidth: 1,
+    borderColor: C.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dmxAccWrap: {
+    borderRadius: 12,
+    backgroundColor: C.surface,
+    overflow: 'hidden',
+  },
+  dmxAccHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    gap: 8,
+  },
+  dmxAccTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: C.ink,
+  },
+  dmxAccBody: {
+    paddingHorizontal: 14,
+    paddingBottom: 13,
+    paddingTop: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.line,
+  },
+  dmxPaySummary: {
+    marginTop: 10,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: C.line,
+    gap: 8,
+  },
+  dmxPayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  dmxPayLabel: {
+    fontSize: 13.5,
+    color: C.muted,
+    flex: 1,
+  },
+  dmxPayVal: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: C.ink,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+  },
+  dmxStepperRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+    paddingTop: 4,
+  },
+  dmxStepCol: {
+    alignItems: 'center',
+    width: 70,
+  },
+  dmxStepCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: C.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dmxStepCircleActive: {
+    backgroundColor: C.primary,
+  },
+  dmxStepCircleCurrent: {
+    borderWidth: 3,
+    borderColor: C.primaryBorder,
+  },
+  dmxStepConnector: {
+    flex: 1,
+    height: 2,
+    backgroundColor: C.line,
+    marginTop: 20,
+    marginHorizontal: -10,
+  },
+  dmxStepLabel: {
+    fontSize: 12,
+    color: C.muted,
+    marginTop: 7,
+    textAlign: 'center',
+    fontWeight: '500',
+  },
+  dmxTechAvatar: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: C.primarySoft,
+    borderWidth: 2,
+    borderColor: C.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  dmxCallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: C.navy,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  dmxCallBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  dmxTechStats: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.line,
+  },
+  dmxTechInfoBox: {
+    marginTop: 14,
+    padding: 13,
+    borderRadius: 12,
+    backgroundColor: C.surface,
+    gap: 8,
+  },
+  dmxTechInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+  },
+  dmxTechInfoLabel: {
+    fontSize: 13,
+    color: C.muted,
+  },
+  dmxTechInfoVal: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: C.ink,
+    flex: 1,
+  },
 });

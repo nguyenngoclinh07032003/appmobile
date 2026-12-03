@@ -27,6 +27,7 @@ export default function BottomNav() {
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
           >
+            {on ? <View style={styles.activeIndicator} /> : null}
             <View style={[styles.navIcon, on && styles.navIconOn]}>
               <AppIcon
                 icon={t.icon}
@@ -58,7 +59,16 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 24 : 10,
     ...shadow.sm,
   },
-  navItem: { flex: 1, alignItems: 'center' },
+  navItem: { flex: 1, alignItems: 'center', position: 'relative' },
+  activeIndicator: {
+    position: 'absolute',
+    top: -7,
+    left: '30%',
+    right: '30%',
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#F59E0B',
+  },
   navIcon: { width: 48, height: 32, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   navIconOn: { backgroundColor: C.primarySoft },
   navLabel: { fontSize: 11, color: C.muted, marginTop: 3, fontWeight: '600' },

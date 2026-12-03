@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
   seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingBottom: 2 },
   seeAllText: { color: C.primary, fontSize: 11, fontWeight: '800' },
   serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  serviceTile: { width: '48%', flexGrow: 1, minHeight: 160, padding: 13, borderRadius: 17, backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
+  serviceTile: { width: '48%', flexGrow: 1, minHeight: 164, padding: 13, paddingBottom: 34, borderRadius: 17, backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
   serviceIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },
   serviceName: { minHeight: 36, marginTop: 9, color: C.ink, fontSize: 12, lineHeight: 17, fontWeight: '800' },
   servicePrice: { marginTop: 3, color: C.ink2, fontSize: 11, fontWeight: '700' },

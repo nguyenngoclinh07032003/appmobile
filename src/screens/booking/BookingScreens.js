@@ -837,8 +837,34 @@ export function CheckoutScreen({ params }) {
   }
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
       <TopBar title="Xác nhận đặt lịch" />
+      <View style={bx.stepHeader}>
+        {[
+          { num: 1, label: 'Dịch vụ', done: true },
+          { num: 2, label: 'Lịch hẹn', done: Boolean(d.address && slot) },
+          { num: 3, label: 'Xác nhận', done: false, current: Boolean(d.address && slot) },
+        ].map((st, idx) => {
+          const isCur = st.current || (!st.done && idx === 1);
+          return (
+            <React.Fragment key={st.num}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View style={[bx.stepCircle, st.done && bx.stepCircleDone, isCur && bx.stepCircleCur]}>
+                  {st.done ? (
+                    <AppIcon name="check" size={11} color="#fff" strokeWidth={2.8} />
+                  ) : (
+                    <Text style={[bx.stepNum, isCur && { color: '#fff' }]}>{st.num}</Text>
+                  )}
+                </View>
+                <Text style={[bx.stepLbl, (st.done || isCur) && { color: C.ink, fontWeight: '800' }]} numberOfLines={1}>
+                  {st.label}
+                </Text>
+              </View>
+              {idx < 2 ? <View style={[bx.stepConn, st.done && { backgroundColor: C.primary }]} /> : null}
+            </React.Fragment>
+          );
+        })}
+      </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
         {/* Cảnh báo xác thực Email chống đơn ảo */}
         {s.auth?.role === 'customer' && !s.auth.emailVerified ? (
@@ -1800,13 +1826,13 @@ export const bx = StyleSheet.create({
   sheet: { backgroundColor: '#fff', marginTop: -24, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 18, paddingBottom: 18 },
   name: { fontSize: 21, fontWeight: '800', color: C.ink, lineHeight: 28, marginTop: 10, letterSpacing: -0.3 },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
-  price: { color: C.ink, fontWeight: '900', fontSize: 26, fontVariant: ['tabular-nums'] },
-  off: { backgroundColor: C.primarySoft, borderWidth: 1, borderColor: C.primaryBorder, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3 },
-  offText: { color: C.primary, fontSize: 12, fontWeight: '800' },
-  trust: { flexDirection: 'row', marginTop: 16, backgroundColor: C.surface, borderRadius: R.md, paddingVertical: 12 },
-  trustItem: { flex: 1, alignItems: 'center' },
-  trustT: { fontSize: 11, color: C.muted, marginTop: 4 },
-  trustV: { fontSize: 13, color: C.ink, fontWeight: '800', marginTop: 1 },
+  price: { color: C.navy, fontWeight: '900', fontSize: 25, fontVariant: ['tabular-nums'] },
+  off: { backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.redBorder, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
+  offText: { color: C.redInk, fontSize: 12, fontWeight: '800' },
+  trust: { flexDirection: 'row', marginTop: 16, backgroundColor: C.surface, borderRadius: 14, paddingVertical: 13, borderWidth: 1, borderColor: 'rgba(226,232,240,0.8)' },
+  trustItem: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+  trustT: { fontSize: 11, color: C.muted, marginTop: 4, textAlign: 'center' },
+  trustV: { fontSize: 13, color: C.ink, fontWeight: '800', marginTop: 1, textAlign: 'center' },
   h: { fontSize: 16, fontWeight: '800', color: C.ink, marginBottom: 6 },
   p: { fontSize: 14, color: C.ink2, lineHeight: 21 },
   commit: { width: '50%', flexDirection: 'row', gap: 8, paddingVertical: 8, paddingRight: 8 },
@@ -1846,5 +1872,12 @@ export const bx = StyleSheet.create({
   thumb: { width: 76, height: 76, borderRadius: 14, backgroundColor: C.surface, overflow: 'hidden', position: 'relative' },
   thumbX: { position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(15,23,42,0.7)', alignItems: 'center', justifyContent: 'center' },
   thumbAdd: { width: 76, height: 76, borderRadius: 14, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.primary, backgroundColor: C.primarySoft, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  stepHeader: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, gap: 6 },
+  stepCircle: { width: 20, height: 20, borderRadius: 10, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.line, flexShrink: 0 },
+  stepCircleDone: { backgroundColor: C.green, borderColor: C.green },
+  stepCircleCur: { backgroundColor: C.primary, borderColor: C.primary },
+  stepNum: { fontSize: 10.5, fontWeight: '800', color: C.muted },
+  stepLbl: { fontSize: 12, fontWeight: '600', color: C.muted },
+  stepConn: { flex: 1, height: 1.5, backgroundColor: C.line },
 });
 

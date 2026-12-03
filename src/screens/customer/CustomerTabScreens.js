@@ -344,19 +344,32 @@ export function ActivityScreen() {
           </View>
         )}
       />
-      <View style={{ backgroundColor: '#fff', paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: C.line }}>
-        <View style={{ paddingHorizontal: 16 }}>
-          <Segmented
-            value={actFilter}
-            onChange={setActFilter}
-            items={[
-              { id: 'active', label: 'Đang xử lý', count: groups.active.length },
-              { id: 'done', label: 'Hoàn thành', count: groups.done.length },
-              { id: 'cancelled', label: 'Đã huỷ', count: groups.cancelled.length },
-            ]}
-          />
+      <View style={{ backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: C.line }}>
+        <View style={sx.actTabBar}>
+          {[
+            { id: 'active', label: 'Đang xử lý', count: groups.active.length },
+            { id: 'done', label: 'Hoàn thành', count: groups.done.length },
+            { id: 'cancelled', label: 'Đã huỷ', count: groups.cancelled.length },
+          ].map((tab) => {
+            const on = actFilter === tab.id;
+            return (
+              <Tap key={tab.id} style={sx.actTabItem} onPress={() => setActFilter(tab.id)} activeOpacity={0.7}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Text style={[sx.actTabText, on && sx.actTabTextOn]} numberOfLines={1}>
+                    {tab.label}
+                  </Text>
+                  {tab.count > 0 ? (
+                    <View style={[sx.actTabCount, on && sx.actTabCountOn]}>
+                      <Text style={[sx.actTabCountText, on && sx.actTabCountTextOn]}>{tab.count}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                {on ? <View style={sx.actTabIndicator} /> : null}
+              </Tap>
+            );
+          })}
         </View>
-        <HScroll style={{ marginTop: 10 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
+        <HScroll style={{ paddingVertical: 10 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}>
           {ACTIVITY_TIME_PRESETS.map((p) => (
             <Chip
               key={p.id}
@@ -451,12 +464,46 @@ export function ActivityScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={sx.oName} numberOfLines={2}>{svcTitle}</Text>
                     {(o.items || []).length > 1 ? <Text style={ui.meta}>+{(o.items || []).length - 1} dịch vụ khác</Text> : null}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 }}>
                       <AppIcon name="calendar" size={13} color={C.muted} strokeWidth={2.1} />
                       <Text style={[ui.meta, { marginTop: 0 }]}>{o.dateLabel} · {o.slot}</Text>
                     </View>
+                    {o.tech?.name ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 }}>
+                        <AppIcon name="hard-hat" size={13} color={C.primary} strokeWidth={2.1} />
+                        <Text style={{ fontSize: 12, color: C.ink2, fontWeight: '600' }} numberOfLines={1}>
+                          KTV: {o.tech.name}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
+                {isActiveOrder(o) ? (() => {
+                  const miniIdx = o.status === 'done'
+                    ? 3
+                    : ['diagnosing', 'quoted', 'repairing', 'pending_payment', 'partially_paid', 'out_of_warranty'].includes(o.status)
+                      ? (o.status === 'quoted' && !o.travelStartedAt && !o.arrivedAt && !o.checkIn ? 0 : 2)
+                      : o.status === 'onway'
+                        ? 1
+                        : 0;
+                  const MINI_STEPS = ['Tiếp nhận', 'Di chuyển', 'Thực hiện', 'Hoàn tất'];
+                  return (
+                    <View style={sx.miniStepper}>
+                      {MINI_STEPS.map((lbl, idx) => {
+                        const done = idx <= miniIdx;
+                        const isCur = idx === miniIdx;
+                        return (
+                          <View key={lbl} style={{ flex: 1, alignItems: 'center' }}>
+                            <View style={[sx.miniStepBar, done && { backgroundColor: C.primary }, isCur && { backgroundColor: '#F59E0B' }]} />
+                            <Text style={[sx.miniStepText, done && { color: C.ink2, fontWeight: '700' }, isCur && { color: C.primary, fontWeight: '800' }]} numberOfLines={1}>
+                              {lbl}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  );
+                })() : null}
                 <View style={sx.oFoot}>
                   <View style={{ flexShrink: 0 }}>
                     <Text style={[ui.meta, { marginTop: 0 }]}>Tổng thanh toán</Text>
@@ -517,22 +564,26 @@ export function PersonalScreen() {
   return (
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 32 }}>
       <View style={sx.profile}>
+        <View style={sx.profileOrbTop} pointerEvents="none" />
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <View style={sx.avatar}><Text style={sx.avatarText}>{name.trim().charAt(0).toUpperCase()}</Text></View>
           <View style={{ flex: 1 }}>
             <Text style={sx.pName} numberOfLines={1}>{name}</Text>
             <Text style={sx.pPhone}>{phone}</Text>
-            <Tap style={[sx.tier, { backgroundColor: C.green }]} onPress={() => nav.push('rewards', { tierId: cur.id })}>
-              <Text style={sx.tierText}>{cur.label} ›</Text>
+            <Tap style={sx.tier} onPress={() => nav.push('rewards', { tierId: cur.id })}>
+              <AppIcon name="crown" size={12} color="#FEF3C7" strokeWidth={2.3} />
+              <Text style={sx.tierText}>Hạng {cur.label} ›</Text>
             </Tap>
           </View>
         </View>
         <Tap style={sx.tierBox} onPress={() => nav.push('rewards')}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>{next ? `Còn ${next.min - s.lifetimePoints} điểm để lên hạng ${next.label}` : 'Bạn đang ở hạng cao nhất'}</Text>
-            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>Quyền lợi ›</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 12.5, flex: 1 }} numberOfLines={1}>
+              {next ? `Còn ${next.min - s.lifetimePoints} điểm để lên hạng ${next.label}` : 'Bạn đang ở hạng cao nhất'}
+            </Text>
+            <Text style={{ color: '#FDE68A', fontWeight: '800', fontSize: 12.5 }}>Quyền lợi ›</Text>
           </View>
-          <Progress value={progress} color="#fff" style={{ backgroundColor: 'rgba(255,255,255,0.25)' }} />
+          <Progress value={progress} color="#F59E0B" style={{ backgroundColor: 'rgba(255,255,255,0.2)', height: 6 }} />
         </Tap>
       </View>
 
@@ -541,6 +592,9 @@ export function PersonalScreen() {
           {
             v: s.orders.length,
             l: 'Đơn hàng',
+            icon: 'clipboard-list',
+            color: C.primary,
+            bg: C.primarySoft,
             onPress: () => nav.activity(
               d.activeOrders.length
                 ? 'active'
@@ -551,16 +605,24 @@ export function PersonalScreen() {
                     : 'active',
             ),
           },
-          { v: s.points, l: 'Điểm tích luỹ', onPress: () => nav.push('rewards') },
+          { v: s.points, l: 'Điểm tích luỹ', icon: 'award', color: '#D97706', bg: '#FEF3C7', onPress: () => nav.push('rewards') },
           {
             v: countValidVouchers(s.myVouchers, s.publicVouchers),
             l: 'Mã giảm giá',
+            icon: 'ticket',
+            color: C.green,
+            bg: C.greenSoft,
             onPress: () => nav.push('rewards'),
           },
         ].map((x, i) => (
           <Tap key={x.l} style={[{ flex: 1, alignItems: 'center' }, i > 0 && { borderLeftWidth: 1, borderLeftColor: C.line }]} onPress={x.onPress}>
-            <Text style={{ fontSize: 19, fontWeight: '900', color: C.ink }}>{x.v}</Text>
-            <Text style={[ui.meta, { fontWeight: '600' }]}>{x.l}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <View style={[sx.pStatIcon, { backgroundColor: x.bg }]}>
+                <AppIcon name={x.icon} size={12} color={x.color} strokeWidth={2.3} />
+              </View>
+              <Text style={{ fontSize: 17.5, fontWeight: '900', color: C.ink, fontVariant: ['tabular-nums'] }}>{x.v}</Text>
+            </View>
+            <Text style={[ui.meta, { fontWeight: '600', marginTop: 4 }]}>{x.l}</Text>
           </Tap>
         ))}
       </View>
@@ -628,15 +690,29 @@ const sx = StyleSheet.create({
   },
   filterSummaryText: { fontSize: 12.5, fontWeight: '700', color: C.primary, flex: 1 },
   filterClearText: { fontSize: 12.5, fontWeight: '800', color: C.primary },
-  profile: { backgroundColor: C.navy, ...grad.navyHero, padding: 16, paddingTop: 20, paddingBottom: 48, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' },
-  avatar: { width: 64, height: 64, borderRadius: 22, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 28, fontWeight: '900', color: C.primary },
-  pName: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  pPhone: { color: 'rgba(255,255,255,0.7)', marginTop: 2, fontSize: 13 },
-  tier: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, marginTop: 6 },
-  tierText: { color: '#fff', fontSize: 11, fontWeight: '800' },
-  tierBox: { marginTop: 18, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 14, padding: 12 },
-  pStats: { flexDirection: 'row', backgroundColor: '#fff', marginHorizontal: 16, marginTop: -30, borderRadius: R.lg, paddingVertical: 14, ...shadow.md },
-  groupLabel: { fontSize: 18, fontWeight: '700', color: C.ink, marginBottom: 10, marginLeft: 2, letterSpacing: -0.2 },
-  menuCard: { backgroundColor: C.card, borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: C.line },
+  profile: { backgroundColor: C.navy, ...grad.navyHero, padding: 16, paddingTop: 20, paddingBottom: 46, borderBottomLeftRadius: 26, borderBottomRightRadius: 26, overflow: 'hidden', position: 'relative' },
+  profileOrbTop: { position: 'absolute', top: -44, right: -34, width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(255,255,255,0.06)' },
+  avatar: { width: 60, height: 60, borderRadius: 20, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'rgba(255,255,255,0.3)' },
+  avatarText: { fontSize: 26, fontWeight: '900', color: C.primary },
+  pName: { color: '#fff', fontSize: 19, fontWeight: '800' },
+  pPhone: { color: 'rgba(255,255,255,0.75)', marginTop: 2, fontSize: 13 },
+  tier: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, marginTop: 6, backgroundColor: 'rgba(245,158,11,0.22)', borderWidth: 1, borderColor: 'rgba(253,230,138,0.4)' },
+  tierText: { color: '#FEF3C7', fontSize: 11.5, fontWeight: '800' },
+  tierBox: { marginTop: 16, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  pStats: { flexDirection: 'row', backgroundColor: '#fff', marginHorizontal: 16, marginTop: -28, borderRadius: 16, paddingVertical: 13, borderWidth: 1, borderColor: 'rgba(226,232,240,0.8)', ...shadow.md },
+  pStatIcon: { width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  groupLabel: { fontSize: 15.5, fontWeight: '800', color: C.ink, marginBottom: 10, marginLeft: 2, letterSpacing: -0.2 },
+  menuCard: { backgroundColor: C.card, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(226,232,240,0.85)', ...shadow.sm },
+  actTabBar: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
+  actTabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, paddingHorizontal: 4, position: 'relative' },
+  actTabText: { fontSize: 13, fontWeight: '600', color: C.muted, flexShrink: 1 },
+  actTabTextOn: { color: C.navy, fontWeight: '800' },
+  actTabCount: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: C.surface, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center' },
+  actTabCountOn: { backgroundColor: C.primarySoft },
+  actTabCountText: { fontSize: 11, fontWeight: '700', color: C.muted },
+  actTabCountTextOn: { color: C.primary, fontWeight: '800' },
+  actTabIndicator: { position: 'absolute', bottom: 0, left: 16, right: 16, height: 3, borderRadius: 2, backgroundColor: '#F59E0B' },
+  miniStepper: { flexDirection: 'row', gap: 6, marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  miniStepBar: { width: '100%', height: 3.5, borderRadius: 2, backgroundColor: C.line },
+  miniStepText: { fontSize: 10, color: C.muted, marginTop: 4, fontWeight: '600', textAlign: 'center' },
 });

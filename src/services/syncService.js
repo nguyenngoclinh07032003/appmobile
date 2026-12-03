@@ -1025,6 +1025,8 @@ export const mapBackendCustomerRequestToOrder = (req, customerPhoneFallback = ''
         minutesLate: Number(req.late_minutes) || null,
         minutes: Number(req.late_minutes) || null,
         tier: req.late_tier || null,
+        percent: Number(req.late_discount_percent ?? bill?.lateDiscountPercent ?? 0) || null,
+        voucherCode: req.late_voucher_code || req.compensation_voucher_code || null,
       }
       : null,
     tech: (status === 'pending' || (['cancelled', 'warranty_pending'].includes(status) && !techInfo)) ? null : {
@@ -1819,6 +1821,9 @@ export const mergeBackendOrdersWithLocal = (localOrders = [], remoteOrders = [])
             }
           : {}),
         code: ro.code || lo.code,
+        tech: ro.tech && (!ro.tech.code && ro.tech.name === 'Thợ được phân công' && lo.tech?.code)
+          ? lo.tech
+          : ro.tech,
         assignmentRole: ro.assignmentRole ?? lo.assignmentRole ?? 'LEAD',
         supportCategoryIds: Array.isArray(ro.supportCategoryIds) ? ro.supportCategoryIds : (lo.supportCategoryIds || []),
         visitStatus: ro.visitStatus ?? lo.visitStatus ?? null,

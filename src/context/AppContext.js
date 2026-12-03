@@ -3048,12 +3048,22 @@ export function AppProvider({ children }) {
         return;
       }
       const now = Date.now();
+      let minRetryDelay = null;
       ids.forEach((reqId) => {
         const lastAt = lastSingleOrderFetchRef.current.get(String(reqId)) || 0;
-        // Bỏ qua nếu đơn này vừa được tải trong vòng 2 giây (chính thao tác ghi vừa xong).
-        if (now - lastAt < 2000) return;
+        const elapsed = now - lastAt;
+        // Nếu đơn vừa được tải trong vòng 2 giây, hẹn chạy lại sau phần thời gian còn lại thay vì nuốt mất sự kiện.
+        if (elapsed < 2000) {
+          pendingOrderIds.add(String(reqId));
+          const remain = Math.max(250, 2000 - elapsed + 100);
+          minRetryDelay = minRetryDelay == null ? remain : Math.min(minRetryDelay, remain);
+          return;
+        }
         refreshOrderByIdRef.current?.(reqId);
       });
+      if (minRetryDelay != null && !syncTimer) {
+        syncTimer = setTimeout(flushSocketSync, minRetryDelay);
+      }
       if (doNotifs) {
         syncRef.current?.(null, true, { notificationsOnly: true });
       }
@@ -3073,13 +3083,14 @@ export function AppProvider({ children }) {
     const unsubs = [
       // Thông báo mới cho chính tài khoản này (thợ có việc mới, khách có thợ nhận, báo giá, tiền về...).
       subscribeSocketEvent("notification:new", (n) => {
+        const nType = n?.notification_type || n?.type;
+        const isAttendance = isAttendanceNotifType(nType);
         scheduleSocketSync({
           requestId: n?.request_id ?? null,
-          list: false,
+          list: n?.request_id == null && !isAttendance,
           notifs: true,
         });
-        const nType = n?.notification_type || n?.type;
-        if (n?.title || isAttendanceNotifType(nType))
+        if (n?.title || isAttendance)
           uiRef.current?.toast(viNotification(n).title, n?.icon || "🔔");
         // Thợ bị gỡ khỏi đơn (văn phòng đổi thợ / trả việc): thoát màn chi tiết và ngừng chờ cập nhật của đơn đó.
         if (
@@ -3125,7 +3136,7 @@ export function AppProvider({ children }) {
           if (idx < 0) return prev;
           const cur = prev.orders[idx];
           const next = [...prev.orders];
-          if (data.latitude == null || data.longitude == null) {
+          if (data.location_sharing_enabled === false || data.latitude == null || data.longitude == null) {
             next[idx] = { ...cur, tracking: null };
             return { ...prev, orders: next };
           }
@@ -3243,36 +3254,60 @@ export function AppProvider({ children }) {
     if (!hasValidToken || !authTokens.get()) return false;
 
     if (acc.role === "customer") {
-      const [detRes, billRes] = await Promise.all([
+      const needTracking =
+        !["done", "cancelled"].includes(existing.status) || !existing.tech?.code;
+      const [detRes, billRes, photoRes, trackRes] = await Promise.all([
         hrmssApi.getCustomerRequestDetail(requestId).catch(() => null),
         includeBill ? hrmssApi.getBill(requestId).catch(() => null) : Promise.resolve(null),
+        hrmssApi.listRequestPhotos(requestId).catch(() => null),
+        needTracking ? hrmssApi.getRequestTracking(requestId).catch(() => null) : Promise.resolve(null),
       ]);
       if (detRes && !detRes.ok && (Number(detRes.status) === 404 || JOB_GONE_CODES.has(detRes.code))) {
         await syncFromBackend(null, true, { ordersOnly: true });
         return true;
       }
-      if (!detRes?.ok && !billRes?.ok) return false;
+      if (!detRes?.ok && !billRes?.ok && !trackRes?.ok) return false;
+      const baseReq = {
+        request_id: existing.dbRequestId,
+        request_code: existing.code,
+        request_status: existing.backendStatus,
+      };
       const rawReq = detRes?.ok && detRes.data
-        ? mergeCustomerRequestDetail(
-            {
-              request_id: existing.dbRequestId,
-              request_code: existing.code,
-              request_status: existing.backendStatus,
-            },
-            detRes.data,
-          )
-        : null;
-      if (rawReq && billRes?.ok && billRes.data?.bill) rawReq.bill = billRes.data;
-      const mapped = rawReq
-        ? mapBackendCustomerRequestToOrder(rawReq, existing.customerPhone || acc.phone || "")
-        : null;
+        ? mergeCustomerRequestDetail(baseReq, detRes.data)
+        : baseReq;
+      if (billRes?.ok && billRes.data?.bill) rawReq.bill = billRes.data;
+      if (trackRes?.ok && trackRes.data) {
+        if (trackRes.data.journey) rawReq.journey = trackRes.data.journey;
+        if (trackRes.data.technician) rawReq.technician = trackRes.data.technician;
+        if (Array.isArray(trackRes.data.support_technicians)) {
+          rawReq.support_technicians = trackRes.data.support_technicians;
+        }
+        if (trackRes.data.location) rawReq.location = trackRes.data.location;
+      }
+      if (photoRes?.ok) {
+        const list = photoRes.data?.attachments || photoRes.data?.photos || [];
+        if (Array.isArray(list) && list.length) {
+          const existingAtts = Array.isArray(rawReq.attachments) ? rawReq.attachments : [];
+          const seen = new Set(existingAtts.map((a) => String(a?.attachment_id ?? a?.image_url ?? "")));
+          rawReq.attachments = [
+            ...existingAtts,
+            ...list.filter((a) => {
+              const k = String(a?.attachment_id ?? a?.image_url ?? "");
+              if (!k || seen.has(k)) return false;
+              seen.add(k);
+              return true;
+            }),
+          ];
+        }
+      }
+      const mapped = mapBackendCustomerRequestToOrder(rawReq, existing.customerPhone || acc.phone || "");
       if (!mapped) return false;
       const hydrated = {
         ...mapped,
         customerAccountId: acc.id || existing.customerAccountId || null,
         _detailHydrated: true,
         detailsBillLoaded: Boolean(billRes?.ok || mapped.bill),
-        detailsTrackingLoaded: false,
+        detailsTrackingLoaded: Boolean(trackRes?.ok),
       };
       setS((p) => {
         const cur = (p.orders || []).find((o) => String(o.dbRequestId) === reqKey);
@@ -3293,9 +3328,10 @@ export function AppProvider({ children }) {
         await syncFromBackend(null, true, { ordersOnly: true });
         return true;
       }
-      const [detRes, billRes] = await Promise.all([
+      const [detRes, billRes, photoRes] = await Promise.all([
         hrmssApi.getTechnicianJobDetail(aid).catch(() => null),
         includeBill ? hrmssApi.getTechnicianJobBill(aid).catch(() => null) : Promise.resolve(null),
+        hrmssApi.listJobPhotos(aid).catch(() => null),
       ]);
       if (detRes && !detRes.ok && (Number(detRes.status) === 404 || JOB_GONE_CODES.has(detRes.code))) {
         await syncFromBackend(null, true, { ordersOnly: true });
@@ -3304,11 +3340,14 @@ export function AppProvider({ children }) {
       if (!detRes?.ok && !billRes?.ok) return false;
       const jobPayload = detRes?.ok ? (detRes.data?.job || detRes.data) : null;
       const billData = billRes?.ok && billRes.data?.bill ? billRes.data : null;
+      const techPhotos = photoRes?.ok ? (photoRes.data?.attachments || photoRes.data?.photos || []) : null;
       if (jobPayload) {
-        const mapped = mapBackendTechJobToOrder(jobPayload, {
-          techProfile: stateRef.current?.techProfile,
-          billData,
-        });
+        const enrichedJob = {
+          ...jobPayload,
+          ...(billData ? { bill: billData } : {}),
+          ...(Array.isArray(techPhotos) && techPhotos.length ? { photos: techPhotos } : {}),
+        };
+        const mapped = mapBackendTechJobToOrder(enrichedJob, stateRef.current?.techProfile);
         if (!mapped) return false;
         setS((p) => {
           const cur = (p.orders || []).find((o) => String(o.dbRequestId) === reqKey);
@@ -3326,13 +3365,19 @@ export function AppProvider({ children }) {
         const billMapped = mapBackendTechJobToOrder(
           {
             assignment_id: aid,
+            bill: billData,
             request: { request_id: existing.dbRequestId, request_code: existing.code, request_status: existing.backendStatus },
           },
-          { billData },
+          stateRef.current?.techProfile,
         );
         if (billMapped?.bill) {
           updateOrder(existing.code, (cur) => ({
-            order: { ...cur, bill: billMapped.bill },
+            order: {
+              ...cur,
+              bill: billMapped.bill,
+              ...(billMapped.inspectionFee ? { inspectionFee: billMapped.inspectionFee } : {}),
+              ...(billMapped.status === "done" && cur.status === "pending_payment" ? { status: "done" } : {}),
+            },
           }));
         }
         return true;
@@ -3668,13 +3713,19 @@ export function AppProvider({ children }) {
       if (procLoadingRef.current.has(key)) return false;
       procLoadingRef.current.add(key);
       try {
-        const res = await hrmssApi.getCustomerRequestDetail(requestId).catch(() => null);
+        const [res, photoRes] = await Promise.all([
+          hrmssApi.getCustomerRequestDetail(requestId).catch(() => null),
+          hrmssApi.listRequestPhotos(requestId).catch(() => null),
+        ]);
         if (!res?.ok || !res.data) return false;
         const reqObj = res.data.request || res.data;
         const nextProc = reqObj?.procedure !== undefined ? reqObj.procedure : (res.data.procedure ?? null);
-        const procAtts = Array.isArray(reqObj?.procedure_attachments)
-          ? reqObj.procedure_attachments
-          : (Array.isArray(res.data?.procedure_attachments) ? res.data.procedure_attachments : []);
+        const procAtts = [
+          ...(Array.isArray(reqObj?.procedure_attachments) ? reqObj.procedure_attachments : []),
+          ...(Array.isArray(res.data?.procedure_attachments) ? res.data.procedure_attachments : []),
+          ...(Array.isArray(reqObj?.attachments) ? reqObj.attachments : []),
+          ...(photoRes?.ok ? (photoRes.data?.attachments || photoRes.data?.photos || []) : []),
+        ];
         const newEv = procAtts.length ? procAtts.map(mapBackendPhotoToEvidence) : [];
         setS((p) => {
           const idx = (p.orders || []).findIndex((o) => String(o.dbRequestId) === key);
@@ -3715,17 +3766,23 @@ export function AppProvider({ children }) {
       const mapped = mapBackendTechJobToOrder(
         {
           assignment_id: o.dbAssignmentId,
+          bill: billRes.data,
           request: {
             request_id: o.dbRequestId,
             request_code: o.code,
             request_status: o.backendStatus,
           },
         },
-        { billData: billRes.data },
+        stateRef.current?.techProfile,
       );
       if (!mapped?.bill) return false;
       updateOrder(code, (cur) => ({
-        order: { ...cur, bill: mapped.bill },
+        order: {
+          ...cur,
+          bill: mapped.bill,
+          ...(mapped.inspectionFee ? { inspectionFee: mapped.inspectionFee } : {}),
+          ...(mapped.status === "done" && cur.status === "pending_payment" ? { status: "done" } : {}),
+        },
       }));
       return true;
     },
@@ -4792,8 +4849,8 @@ export function AppProvider({ children }) {
         return;
       }
       if (!o.dbRequestId) return;
-      // Khi socket đang kết nối, vị trí thợ đã được đẩy realtime qua sự kiện technician:location -> không poll GET /tracking mỗi 30s.
-      if (isSocketConnected() && o.tracking) return;
+      // Khi socket đang kết nối và đã có toạ độ thực, vị trí thợ được đẩy realtime qua technician:location -> không poll GET /tracking mỗi 30s.
+      if (isSocketConnected() && o.tracking?.lat != null && o.tracking?.lng != null) return;
       const res = await hrmssApi.getRequestTracking(o.dbRequestId);
       if (!res.ok) return;
       const loc = res.data?.location;
@@ -5014,6 +5071,7 @@ export function AppProvider({ children }) {
         },
         toast: toastOk,
         icon: iconOk,
+        requestId: o.dbRequestId,
       });
     },
       // Mở lại form báo giá để sửa / thêm phát sinh: chỉ là chế độ màn hình trên máy (không đổi dữ liệu server).
@@ -5076,6 +5134,7 @@ export function AppProvider({ children }) {
         },
         toast: "Đã báo đã trả tiền mặt · chờ thợ xác nhận",
         icon: "✅",
+        requestId: o.dbRequestId,
       });
     },
     // Mở lại form báo giá để sửa / thêm phát sinh: chỉ là chế độ màn hình trên máy (không đổi dữ liệu server).
@@ -6045,6 +6104,7 @@ export function AppProvider({ children }) {
             ? "Đã thêm ảnh chẩn đoán"
             : "Đã thêm ảnh minh chứng",
         icon: "📷",
+        requestId: o.dbRequestId,
       });
     },
     removeEvidence: async (code, id) => {
@@ -6103,6 +6163,7 @@ export function AppProvider({ children }) {
         },
         toast: "Đã gắn biên lai",
         icon: "🧾",
+        requestId: o.dbRequestId,
       });
     },
     // Thợ xác nhận ĐÃ NHẬN tiền mặt: POST /technician/jobs/:id/payments/confirm-cash. Khách bấm "đã trả" chỉ là báo,
@@ -6169,6 +6230,7 @@ export function AppProvider({ children }) {
           ? `Đã xác nhận nhận ${formatVND(res.data?.cash_collected || 0)} tiền mặt`
           : "",
         icon: "💵",
+        requestId: o.dbRequestId,
       });
     },
     // Nhật ký sửa chữa: thêm / sửa / xóa trên server (POST / PATCH / DELETE /technician/jobs/:id/progress).
@@ -6549,18 +6611,19 @@ export function AppProvider({ children }) {
       await syncFromBackend(null, true);
       return true;
     },
-    // Thợ kết luận ngoài bảo hành: POST /technician/jobs/:id/out-of-warranty (đơn chuyển sang sửa có phí).
+    // Thợ kết luận ngoài bảo hành: tải ảnh minh chứng TRƯỚC rồi gọi POST /technician/jobs/:id/out-of-warranty
+    // để khi socket phát OUT_OF_WARRANTY sang khách, ảnh đã sẵn sàng trên server.
     rejectWarrantyAsOutOfWarranty: async (code, reason, photoUris = []) => {
       const o = s.orders.find((x) => x.code === code);
       if (!o?.dbAssignmentId || !authTokens.get()) return notSynced();
       const r =
         reason ||
         "Hư hỏng do rơi vỡ/ngoại lực tác động, không thuộc phạm vi bảo hành.";
-      const res = await hrmssApi.markOutOfWarranty(o.dbAssignmentId, r);
       const validPhotos = (Array.isArray(photoUris) ? photoUris : [])
         .filter(Boolean)
         .slice(0, 4);
-      if (res.ok && validPhotos.length > 0) {
+      let somePhotoFailed = false;
+      if (validPhotos.length > 0) {
         const noteText = `[Ngoài bảo hành] ${r}`.slice(0, 500);
         const uploads = await Promise.all(
           validPhotos.map(async (uri) => {
@@ -6579,9 +6642,11 @@ export function AppProvider({ children }) {
             return Boolean(up?.ok);
           }),
         );
-        if (uploads.some((ok) => !ok)) {
-          ui.toast("Một số ảnh minh chứng ngoài bảo hành chưa tải lên được", "⚠️");
-        }
+        somePhotoFailed = uploads.some((ok) => !ok);
+      }
+      const res = await hrmssApi.markOutOfWarranty(o.dbAssignmentId, r);
+      if (res.ok && somePhotoFailed) {
+        ui.toast("Một số ảnh minh chứng ngoài bảo hành chưa tải lên được", "⚠️");
       }
       return serverDone(res, {
         title: "Không cập nhật được",
@@ -6591,6 +6656,7 @@ export function AppProvider({ children }) {
         },
         toast: "Đã ghi nhận ngoài bảo hành · Chuyển sang báo giá",
         icon: "📋",
+        requestId: o.dbRequestId,
       });
     },
     // Hẹn tái khám: POST /technician/jobs/:id/follow-up (văn phòng xếp lịch).
@@ -6606,6 +6672,7 @@ export function AppProvider({ children }) {
         title: "Không gửi được",
         toast: "Đã ghi nhận yêu cầu hẹn tái khám",
         icon: "📅",
+        requestId: o.dbRequestId,
       });
     },
     // id: 1 id hoặc mảng id (cả nhóm thông báo của cùng một đơn).

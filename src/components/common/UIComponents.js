@@ -822,22 +822,24 @@ export function ToastHost() {
   });
   const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [16, 0] });
   return (
-    <Animated.View
-      style={[
-        ui.toast,
-        {
-          opacity: anim,
-          transform: [{ translateY }],
-          borderColor: sem.accent,
-        },
-      ]}
-      pointerEvents="none"
-    >
-      <View style={[ui.toastIconWrap, { backgroundColor: sem.accent }]}>
-        <AppIcon icon={u.toastMsg.icon || sem.icon || 'check'} size={14} color="#fff" strokeWidth={2.5} />
-      </View>
-      <Text style={ui.toastText}>{u.toastMsg.text}</Text>
-    </Animated.View>
+    <View style={ui.toastWrap} pointerEvents="none">
+      <Animated.View
+        style={[
+          ui.toast,
+          {
+            opacity: anim,
+            transform: [{ translateY }],
+            borderColor: sem.accent,
+          },
+        ]}
+        pointerEvents="none"
+      >
+        <View style={[ui.toastIconWrap, { backgroundColor: sem.accent }]}>
+          <AppIcon icon={u.toastMsg.icon || sem.icon || 'check'} size={14} color="#fff" strokeWidth={2.5} />
+        </View>
+        <Text style={ui.toastText}>{u.toastMsg.text}</Text>
+      </Animated.View>
+    </View>
   );
 }
 
@@ -882,15 +884,15 @@ export const ui = StyleSheet.create({
   },
   badge: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
   badgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
-  card: { backgroundColor: C.card, borderRadius: R.lg, padding: 16, ...shadow.sm, borderWidth: 1, borderColor: 'rgba(226,232,240,0.95)' },
-  topBar: { height: 58, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line, ...shadow.sm },
+  card: { backgroundColor: C.card, borderRadius: 16, padding: 16, ...shadow.sm, borderWidth: 1, borderColor: 'rgba(226,232,240,0.85)' },
+  topBar: { height: 56, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
   topBarTitle: { fontSize: 17, fontWeight: '800', color: C.ink, letterSpacing: -0.2 },
   topBarSub: { fontSize: 12, color: C.muted, marginTop: 1, fontWeight: '600' },
-  pageHead: { backgroundColor: '#fff', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 16, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
-  pageHeadTitle: { fontSize: 26, fontWeight: '900', color: C.ink, letterSpacing: -0.5 },
-  pageHeadSub: { color: C.muted, marginTop: 3, fontSize: 13, fontWeight: '500' },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 12 },
-  section: { fontSize: 18, fontWeight: '800', color: C.ink, letterSpacing: -0.3 },
+  pageHead: { backgroundColor: '#fff', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
+  pageHeadTitle: { fontSize: 22, fontWeight: '900', color: C.ink, letterSpacing: -0.4 },
+  pageHeadSub: { color: C.muted, marginTop: 2, fontSize: 12.5, fontWeight: '500' },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 12 },
+  section: { fontSize: 16.5, fontWeight: '800', color: C.ink, letterSpacing: -0.25 },
   link: { color: C.primary, fontWeight: '700', fontSize: 13 },
   meta: { color: C.muted, fontSize: 12, marginTop: 3, fontWeight: '500' },
   price: { color: C.ink, fontWeight: '800', fontSize: 15, fontVariant: ['tabular-nums'] },
@@ -930,13 +932,13 @@ export const ui = StyleSheet.create({
   emptyIcon: { width: 88, height: 88, borderRadius: 28, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...shadow.md, borderWidth: 1, borderColor: C.line },
   emptyTitle: { fontSize: 18, fontWeight: '800', color: C.ink, marginTop: 18, textAlign: 'center', letterSpacing: -0.2 },
   emptyBody: { color: C.muted, textAlign: 'center', marginTop: 8, lineHeight: 21, fontSize: 14 },
-  sCard: { backgroundColor: '#fff', borderRadius: R.lg, overflow: 'hidden', ...shadow.sm, borderWidth: 1, borderColor: C.line },
-  sCardName: { fontSize: 13, fontWeight: '700', color: C.ink, lineHeight: 18, minHeight: 36 },
-  offTag: { position: 'absolute', left: 8, top: 8, backgroundColor: C.card, borderWidth: 1, borderColor: C.primaryBorder, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3, ...shadow.sm },
-  offTagText: { color: C.primary, fontSize: 11, fontWeight: '800' },
-  warrantyTag: { position: 'absolute', left: 8, bottom: 8, backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, ...shadow.sm },
+  sCard: { backgroundColor: '#fff', borderRadius: 16, overflow: 'hidden', ...shadow.sm, borderWidth: 1, borderColor: 'rgba(226,232,240,0.85)' },
+  sCardName: { fontSize: 13.5, fontWeight: '700', color: C.ink, lineHeight: 18.5, minHeight: 37 },
+  offTag: { position: 'absolute', left: 8, top: 8, backgroundColor: C.redSoft, borderWidth: 1, borderColor: C.redBorder, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3 },
+  offTagText: { color: C.redInk, fontSize: 11, fontWeight: '800' },
+  warrantyTag: { position: 'absolute', left: 8, bottom: 8, backgroundColor: 'rgba(255,255,255,0.96)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, ...shadow.sm },
   warrantyTagText: { color: C.ink2, fontSize: 10, fontWeight: '800' },
-  addBtn: { width: 32, height: 32, borderRadius: 11, backgroundColor: C.primary, ...grad.primaryBtn, alignItems: 'center', justifyContent: 'center', ...shadow.primary },
+  addBtn: { width: 34, height: 34, borderRadius: 12, backgroundColor: C.primary, ...grad.primaryBtn, alignItems: 'center', justifyContent: 'center', ...shadow.primary },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
   gridItem: { width: '48.4%' },
   sRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: R.lg, padding: 10, marginBottom: 10, ...shadow.sm, borderWidth: 1, borderColor: C.line },
@@ -955,7 +957,8 @@ export const ui = StyleSheet.create({
   dialogCloseBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginTop: -2, marginRight: -4 },
   dialogTitle: { fontSize: 18, fontWeight: '800', color: C.ink, textAlign: 'left' },
   dialogBody: { fontSize: 14.5, color: C.ink2, textAlign: 'left', marginTop: 6, lineHeight: 21 },
-  toast: { position: 'absolute', alignSelf: 'center', maxWidth: '92%', bottom: 94, backgroundColor: 'rgba(7,26,58,0.96)', paddingLeft: 10, paddingRight: 18, paddingVertical: 9, borderRadius: 999, flexDirection: 'row', alignItems: 'center', zIndex: 100, ...shadow.lg, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.12)' },
+  toastWrap: { position: 'absolute', left: 16, right: 16, bottom: 94, alignItems: 'center', zIndex: 100 },
+  toast: { maxWidth: '100%', backgroundColor: 'rgba(7,26,58,0.96)', paddingLeft: 10, paddingRight: 18, paddingVertical: 9, borderRadius: 999, flexDirection: 'row', alignItems: 'center', ...shadow.lg, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.12)' },
   toastIconWrap: { width: 26, height: 26, borderRadius: 13, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   toastText: { color: '#fff', fontWeight: '700', fontSize: 13.5, flexShrink: 1 },
 });

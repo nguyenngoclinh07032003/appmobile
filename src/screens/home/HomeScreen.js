@@ -132,6 +132,8 @@ export default function HomeScreen() {
     <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 28 }}>
       {/* ---------------- Header ---------------- */}
       <View style={st.header}>
+        <View style={st.headerOrbTop} pointerEvents="none" />
+        <View style={st.headerOrbBottom} pointerEvents="none" />
         <View style={st.headRow}>
           <View style={{ flex: 1, marginRight: 8, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Image source={require('../../../assets/app-icon.png')} style={st.homeBrandLogo} resizeMode="cover" accessibilityLabel="Biểu trưng Thợ Minh Đức" />
@@ -139,12 +141,10 @@ export default function HomeScreen() {
               <Text style={st.hello} numberOfLines={1}>
                 {firstName ? `Xin chào, ${firstName}` : 'Xin chào Quý khách'}
               </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 3 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
                 <Text style={st.brand} numberOfLines={1}>Thợ Minh Đức</Text>
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
                 <View style={st.officialTag}>
-                  <AppIcon name="shield-check" size={10} color="#FFFFFF" strokeWidth={2.6} />
+                  <AppIcon name="shield-check" size={9.5} color="#FDE68A" strokeWidth={2.6} />
                   <Text style={st.officialText}>CHÍNH HÃNG</Text>
                 </View>
               </View>
@@ -156,36 +156,49 @@ export default function HomeScreen() {
           </View>
         </View>
         <Tap style={st.addr} onPress={() => nav.push(d.address ? 'addresses' : 'address-form')}>
-          <AppIcon name="map-pin" size={16} color="#fff" strokeWidth={2.2} />
-          <View style={{ flex: 1, marginLeft: 8 }}>
+          <View style={st.addrIconWrap}>
+            <AppIcon name="map-pin" size={14} color="#FDE68A" strokeWidth={2.3} />
+          </View>
+          <View style={{ flex: 1, marginLeft: 9 }}>
             <Text style={st.addrLabel}>Địa chỉ phục vụ</Text>
             {loadingFirst
               ? <View style={st.skelAddr} accessibilityLabel="Đang tải địa chỉ" />
               : <Text style={st.addrText} numberOfLines={1}>{d.address ? d.address.full : 'Thêm địa chỉ của bạn'}</Text>}
           </View>
-          <AppIcon name="chevron-right" size={18} color="rgba(255,255,255,0.75)" strokeWidth={2.2} />
+          <AppIcon name="chevron-right" size={17} color="rgba(255,255,255,0.75)" strokeWidth={2.2} />
         </Tap>
         <Tap style={st.search} onPress={() => nav.push('search')}>
           <AppIcon name="search" size={18} color={C.primary} strokeWidth={2.2} />
-          <Text style={st.searchText}>Tìm dịch vụ: vệ sinh máy lạnh, sạc gas…</Text>
+          <Text style={st.searchText} numberOfLines={1}>Tìm dịch vụ: vệ sinh máy lạnh, sạc gas…</Text>
+          <View style={st.searchPill}>
+            <Text style={st.searchPillText}>Tìm</Text>
+          </View>
         </Tap>
       </View>
 
       {/* ---------------- Quick stats ---------------- */}
       <View style={st.stats}>
         {[
-          { value: s.points, label: 'Điểm tích luỹ', onPress: () => nav.push('rewards') },
-          { value: d.activeOrders.length, label: 'Đang xử lý', onPress: () => nav.activity('active') },
+          { value: s.points, label: 'Điểm tích luỹ', icon: 'award', color: '#D97706', bg: '#FEF3C7', onPress: () => nav.push('rewards') },
+          { value: d.activeOrders.length, label: 'Đang xử lý', icon: 'clock', color: C.primary, bg: C.primarySoft, onPress: () => nav.activity('active') },
           {
             value: countValidVouchers(s.myVouchers, s.publicVouchers),
             label: 'Mã giảm giá',
+            icon: 'ticket',
+            color: C.green,
+            bg: C.greenSoft,
             onPress: () => nav.push('rewards'),
           },
         ].map((x, i) => (
           <Tap key={x.label} style={[st.stat, i > 0 && st.statBorder]} onPress={x.onPress}>
-            {loadingFirst
-              ? <View style={st.skelStat} accessibilityLabel={`Đang tải ${x.label}`} />
-              : <Text style={st.statValue}>{x.value}</Text>}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <View style={[st.statIconDot, { backgroundColor: x.bg }]}>
+                <AppIcon name={x.icon} size={12} color={x.color} strokeWidth={2.3} />
+              </View>
+              {loadingFirst
+                ? <View style={st.skelStat} accessibilityLabel={`Đang tải ${x.label}`} />
+                : <Text style={st.statValue}>{x.value}</Text>}
+            </View>
             <Text style={st.statLabel}>{x.label}</Text>
           </Tap>
         ))}
@@ -195,40 +208,64 @@ export default function HomeScreen() {
         {/* ---------------- Đơn đang xử lý ---------------- */}
         {active ? (() => {
           const activeMeta = customerStatusMeta(active);
+          const miniIdx = active.status === 'done'
+            ? 3
+            : ['diagnosing', 'quoted', 'repairing', 'pending_payment', 'partially_paid', 'out_of_warranty'].includes(active.status)
+              ? (active.status === 'quoted' && !active.travelStartedAt && !active.arrivedAt && !active.checkIn ? 0 : 2)
+              : active.status === 'onway'
+                ? 1
+                : 0;
+          const MINI_STEPS = ['Tiếp nhận', 'Di chuyển', 'Thực hiện', 'Hoàn tất'];
           return (
             <Card style={[st.activeCard, { borderLeftWidth: 3.5, borderLeftColor: activeMeta.fg }]} onPress={() => nav.push('order', { code: active.code })}>
-              <Media item={activeSvc} height={52} width={52} radius={14} />
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text style={st.activeCode}>{active.code}</Text>
-                  <StatusChip status={active.status} meta={activeMeta} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <Media item={activeSvc} height={52} width={52} radius={14} />
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={st.activeCode}>{active.code}</Text>
+                    <StatusChip status={active.status} meta={activeMeta} />
+                  </View>
+                  <Text style={st.activeName} numberOfLines={1}>{activeSvc?.name || active.items?.[0]?.name || 'Dịch vụ kỹ thuật'}</Text>
+                  <Text style={ui.meta} numberOfLines={1}>
+                    {active.status === 'quoted'
+                      ? (active.quote?.isExternalFinalization ? 'Thợ đã gửi chi phí cuối chờ xác nhận' : 'Có báo giá chờ bạn duyệt')
+                      : active.status === 'pending_payment' && active.kind !== 'warranty' && active.kind !== 'followup' && amountRemaining(active) > 0
+                        ? `Cần thanh toán ${formatVND(amountRemaining(active))}`
+                        : `${active.dateLabel} · ${active.slot}`}
+                  </Text>
                 </View>
-                <Text style={st.activeName} numberOfLines={1}>{activeSvc?.name || active.items?.[0]?.name || 'Dịch vụ kỹ thuật'}</Text>
-                <Text style={ui.meta}>
-                  {active.status === 'quoted'
-                    ? (active.quote?.isExternalFinalization ? 'Thợ đã gửi chi phí cuối chờ xác nhận' : 'Có báo giá chờ bạn duyệt')
-                    : active.status === 'pending_payment' && active.kind !== 'warranty' && active.kind !== 'followup' && amountRemaining(active) > 0
-                      ? `Cần thanh toán ${formatVND(amountRemaining(active))}`
-                      : `${active.dateLabel} · ${active.slot}`}
-                </Text>
+                {active.status === 'quoted' ? (
+                  <Btn
+                    title={active.quote?.isExternalFinalization ? 'Xác nhận' : 'Duyệt'}
+                    small
+                    variant="primary"
+                    onPress={() => nav.push('order', { code: active.code })}
+                  />
+                ) : active.status === 'pending_payment' && active.kind !== 'warranty' && active.kind !== 'followup' && amountRemaining(active) > 0 ? (
+                  <Btn
+                    title="Thanh toán"
+                    small
+                    variant="primary"
+                    onPress={() => nav.push('order', { code: active.code })}
+                  />
+                ) : (
+                  <AppIcon name="chevron-right" size={18} color={C.faint} strokeWidth={2.2} />
+                )}
               </View>
-              {active.status === 'quoted' ? (
-                <Btn
-                  title={active.quote?.isExternalFinalization ? 'Xác nhận' : 'Duyệt'}
-                  small
-                  variant="primary"
-                  onPress={() => nav.push('order', { code: active.code })}
-                />
-              ) : active.status === 'pending_payment' && active.kind !== 'warranty' && active.kind !== 'followup' && amountRemaining(active) > 0 ? (
-                <Btn
-                  title="Thanh toán"
-                  small
-                  variant="primary"
-                  onPress={() => nav.push('order', { code: active.code })}
-                />
-              ) : (
-                <Text style={ui.chevron}>›</Text>
-              )}
+              <View style={st.miniStepper}>
+                {MINI_STEPS.map((lbl, i) => {
+                  const done = i <= miniIdx;
+                  const isCur = i === miniIdx;
+                  return (
+                    <View key={lbl} style={{ flex: 1, alignItems: 'center' }}>
+                      <View style={[st.miniStepBar, done && { backgroundColor: C.primary }, isCur && { backgroundColor: '#F59E0B' }]} />
+                      <Text style={[st.miniStepText, done && { color: C.ink2, fontWeight: '700' }, isCur && { color: C.primary, fontWeight: '800' }]} numberOfLines={1}>
+                        {lbl}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
             </Card>
           );
         })() : null}
@@ -245,23 +282,25 @@ export default function HomeScreen() {
 
         {/* ---------------- Danh mục thiết bị ---------------- */}
         <SectionTitle title="Danh mục dịch vụ" action="Tất cả" onAction={() => nav.services('bao-duong')} />
-        <View style={st.cats}>
-          {CATEGORIES.map((c) => {
-            const tone = toneOf(c.id);
-            const targetTab = SERVICES.some((x) => x.category === c.id)
-              ? 'bao-duong'
-              : (REPAIR_SERVICES.some((x) => x.category === c.id) ? 'sua-chua' : 'tron-doi');
-            return (
-              <Tap key={c.id} style={st.cat} onPress={() => nav.services(targetTab, c.id)}>
-                <View style={[st.catIcon, { backgroundColor: tone.bg }]}><AppIcon icon={c.icon} size={24} color={tone.fg} strokeWidth={2} /></View>
-                <Text style={st.catLabel} numberOfLines={1}>{CAT_SHORT[c.id]}</Text>
-              </Tap>
-            );
-          })}
-          <Tap style={st.cat} onPress={() => nav.push('search')}>
-            <View style={[st.catIcon, { backgroundColor: C.surface }]}><AppIcon name="search" size={22} color={C.ink2} strokeWidth={2} /></View>
-            <Text style={st.catLabel}>Tìm thêm</Text>
-          </Tap>
+        <View style={st.catsCard}>
+          <View style={st.cats}>
+            {CATEGORIES.map((c) => {
+              const tone = toneOf(c.id);
+              const targetTab = SERVICES.some((x) => x.category === c.id)
+                ? 'bao-duong'
+                : (REPAIR_SERVICES.some((x) => x.category === c.id) ? 'sua-chua' : 'tron-doi');
+              return (
+                <Tap key={c.id} style={st.cat} onPress={() => nav.services(targetTab, c.id)}>
+                  <View style={[st.catIcon, { backgroundColor: tone.bg }]}><AppIcon icon={c.icon} size={23} color={tone.fg} strokeWidth={2} /></View>
+                  <Text style={st.catLabel} numberOfLines={1}>{CAT_SHORT[c.id]}</Text>
+                </Tap>
+              );
+            })}
+            <Tap style={st.cat} onPress={() => nav.push('search')}>
+              <View style={[st.catIcon, { backgroundColor: C.surface }]}><AppIcon name="search" size={21} color={C.ink2} strokeWidth={2} /></View>
+              <Text style={st.catLabel}>Tìm thêm</Text>
+            </Tap>
+          </View>
         </View>
 
         {/* ---------------- Ưu đãi ---------------- */}
@@ -365,46 +404,56 @@ export default function HomeScreen() {
 }
 
 export const st = StyleSheet.create({
-  header: { backgroundColor: C.navy, ...grad.navyHero, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 46, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' },
+  header: { backgroundColor: C.navy, ...grad.navyHero, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 46, borderBottomLeftRadius: 26, borderBottomRightRadius: 26, overflow: 'hidden', position: 'relative' },
+  headerOrbTop: { position: 'absolute', top: -48, right: -36, width: 160, height: 160, borderRadius: 80, backgroundColor: 'rgba(255,255,255,0.06)' },
+  headerOrbBottom: { position: 'absolute', bottom: -56, left: -40, width: 140, height: 140, borderRadius: 70, backgroundColor: 'rgba(56,189,248,0.08)' },
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  homeBrandLogo: { width: 44, height: 44, borderRadius: 13, backgroundColor: '#fff' },
-  hello: { color: 'rgba(255,255,255,0.78)', fontSize: 12.5, fontWeight: '500' },
-  brand: { color: '#fff', fontSize: 17, fontWeight: '900', letterSpacing: -0.2 },
+  homeBrandLogo: { width: 42, height: 42, borderRadius: 12, backgroundColor: '#fff' },
+  hello: { color: 'rgba(255,255,255,0.78)', fontSize: 12, fontWeight: '500' },
+  brand: { color: '#fff', fontSize: 16.5, fontWeight: '900', letterSpacing: -0.2 },
   officialTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3.5,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
+    gap: 3,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.3)',
+    borderColor: 'rgba(253,230,138,0.35)',
   },
-  officialText: { color: '#fff', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.4 },
-  addr: { flexDirection: 'row', alignItems: 'center', marginTop: 16 },
-  addrLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 11 },
-  addrText: { color: '#fff', fontSize: 14, fontWeight: '700', marginTop: 1 },
-  search: { marginTop: 14, height: 48, borderRadius: 14, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 10 },
-  searchText: { color: C.faint, fontSize: 14, flex: 1 },
-  stats: { flexDirection: 'row', backgroundColor: '#fff', marginHorizontal: 16, marginTop: -30, borderRadius: R.lg, paddingVertical: 12, ...shadow.md },
+  officialText: { color: '#FEF3C7', fontSize: 9, fontWeight: '900', letterSpacing: 0.4 },
+  addr: { flexDirection: 'row', alignItems: 'center', marginTop: 14, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 12, paddingHorizontal: 11, paddingVertical: 9, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  addrIconWrap: { width: 28, height: 28, borderRadius: 9, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+  addrLabel: { color: 'rgba(255,255,255,0.68)', fontSize: 10.5, fontWeight: '600' },
+  addrText: { color: '#fff', fontSize: 13.5, fontWeight: '700', marginTop: 1 },
+  search: { marginTop: 12, height: 46, borderRadius: 14, backgroundColor: '#fff', flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 6, gap: 9, ...shadow.sm },
+  searchText: { color: C.faint, fontSize: 13.5, flex: 1 },
+  searchPill: { backgroundColor: C.primarySoft, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
+  searchPillText: { color: C.primary, fontSize: 12, fontWeight: '800' },
+  stats: { flexDirection: 'row', backgroundColor: '#fff', marginHorizontal: 16, marginTop: -28, borderRadius: 16, paddingVertical: 12, borderWidth: 1, borderColor: 'rgba(226,232,240,0.8)', ...shadow.md },
   stat: { flex: 1, alignItems: 'center' },
   statBorder: { borderLeftWidth: 1, borderLeftColor: C.line },
-  statValue: { fontSize: 17, fontWeight: '800', color: C.ink },
+  statIconDot: { width: 22, height: 22, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  statValue: { fontSize: 16.5, fontWeight: '900', color: C.ink, fontVariant: ['tabular-nums'] },
   skelStat: { width: 34, height: 18, borderRadius: 6, backgroundColor: C.line, marginBottom: 3 },
   skelAddr: { width: '70%', height: 14, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.35)', marginTop: 4 },
-  statLabel: { fontSize: 11, color: C.muted, marginTop: 3, fontWeight: '600' },
-  activeCard: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, borderColor: C.line, backgroundColor: C.card },
+  statLabel: { fontSize: 11, color: C.muted, marginTop: 4, fontWeight: '600', textAlign: 'center' },
+  activeCard: { marginTop: 14, borderColor: C.line, backgroundColor: C.card, padding: 14 },
   activeCode: { fontSize: 12, fontWeight: '800', color: C.ink2 },
   activeName: { fontSize: 14, fontWeight: '700', color: C.ink, marginTop: 4 },
+  miniStepper: { flexDirection: 'row', gap: 6, marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  miniStepBar: { width: '100%', height: 3.5, borderRadius: 2, backgroundColor: C.line },
+  miniStepText: { fontSize: 10, color: C.muted, marginTop: 4, fontWeight: '600', textAlign: 'center' },
   types: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 18 },
-  type: { alignItems: 'center', width: '23%' },
-  typeIcon: { width: 54, height: 54, borderRadius: 18, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', ...shadow.sm, borderWidth: 1, borderColor: C.line },
-  typeLabel: { fontSize: 12, fontWeight: '700', color: C.ink2, marginTop: 7 },
+  type: { alignItems: 'center', width: '23.5%' },
+  typeIcon: { width: 52, height: 52, borderRadius: 16, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', ...shadow.sm, borderWidth: 1, borderColor: 'rgba(226,232,240,0.9)' },
+  typeLabel: { fontSize: 12, fontWeight: '700', color: C.ink2, marginTop: 7, textAlign: 'center' },
+  catsCard: { backgroundColor: C.card, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 6, borderWidth: 1, borderColor: 'rgba(226,232,240,0.85)', ...shadow.sm },
   cats: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 },
   cat: { width: '25%', alignItems: 'center' },
-  catIcon: { width: 56, height: 56, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  catLabel: { fontSize: 12, color: C.ink2, marginTop: 6, fontWeight: '600' },
+  catIcon: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  catLabel: { fontSize: 11.5, color: C.ink2, marginTop: 6, fontWeight: '600', textAlign: 'center' },
   cardTitle: { fontSize: 15, fontWeight: '800', color: C.ink },
   body: { fontSize: 13, color: C.ink2, lineHeight: 19 },
   promo: { width: 250, height: 138, borderRadius: 20, padding: 16, overflow: 'hidden', justifyContent: 'flex-end' },

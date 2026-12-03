@@ -997,7 +997,8 @@ export function TechAccountScreen() {
             <ListRow icon="headphones" label="Liên hệ điều phối" value={HOTLINE} onPress={u.call} last />
           </View>
 
-          <AppInfoSection />
+          {/* Ẩn mục Thông tin ứng dụng theo yêu cầu */}
+          {/* <AppInfoSection /> */}
 
           <Btn
             title="Đăng xuất tài khoản Thợ"
@@ -1425,7 +1426,7 @@ export function TechJobScreen({ params }) {
   const [matMode, setMatMode] = useState(null); // 'quote' | 'usage'
   const [showPreQuote, setShowPreQuote] = useState(false);
   const [showDiagQuoteForm, setShowDiagQuoteForm] = useState(false);
-  const [showTimeline, setShowTimeline] = useState(false);
+  const [showOrderInfo, setShowOrderInfo] = useState(false);
   const [showRepairNotes, setShowRepairNotes] = useState(false);
   const [matAll, setMatAll] = useState(false);
   const [repairNote, setRepairNote] = useState('');
@@ -1467,6 +1468,7 @@ export function TechJobScreen({ params }) {
   useEffect(() => {
     setExtraBillParts([]);
     setHasUnsavedExtraDraft(false);
+    setShowOrderInfo(false);
     setShowOnsiteApprove(false);
     setOnsitePhotos([]);
     setOnsiteNote('');
@@ -1488,7 +1490,6 @@ export function TechJobScreen({ params }) {
 
   const repairNoteCount = (o?.repairNotes || []).length;
   useEffect(() => {
-    setShowTimeline(false);
     setShowRepairNotes(repairNoteCount > 0);
   }, [o?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2533,14 +2534,27 @@ export function TechJobScreen({ params }) {
           </Card>
         ) : null}
 
-        {/* ===== Thông tin đơn hàng (gộp Khách hàng + Lịch hẹn + Check-in gọn) ===== */}
+        {/* ===== Thông tin đơn hàng (thu gọn mặc định, bấm vào mới mở chi tiết) ===== */}
         <Card style={{ marginTop: 12 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <Text style={[tx.h, { marginBottom: 0 }]}>Thông tin đơn hàng</Text>
-            {o.customerTierLabel ? (
-              <Badge text={`👑 ${o.customerTierLabel}${o.warrantyDays > 0 ? ` · BH ${o.warrantyDays}n` : ''}`} fg={C.primary} bg={C.primarySoft} />
+          <Tap
+            onPress={() => setShowOrderInfo((v) => !v)}
+            activeOpacity={0.75}
+          >
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <Text style={[tx.h, { marginBottom: 0, flex: 1 }]}>Thông tin đơn hàng</Text>
+              {o.customerTierLabel ? (
+                <Badge text={`👑 ${o.customerTierLabel}${o.warrantyDays > 0 ? ` · BH ${o.warrantyDays}n` : ''}`} fg={C.primary} bg={C.primarySoft} />
+              ) : null}
+              <AppIcon name={showOrderInfo ? 'chevron-up' : 'chevron-down'} size={16} color={C.muted} strokeWidth={2.2} />
+            </View>
+            {!showOrderInfo ? (
+              <Text style={[ui.meta, { marginTop: 4 }]} numberOfLines={1}>
+                {customerDisplayName(o.address)} · {o.dateLabel} ({o.slot})
+              </Text>
             ) : null}
-          </View>
+          </Tap>
+          {showOrderInfo ? (
+            <View style={{ marginTop: 12 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <IconBox icon="user" size={44} bg={C.primarySoft} radius={14} />
             <View style={{ flex: 1 }}>
@@ -2800,6 +2814,8 @@ export function TechJobScreen({ params }) {
               ) : null}
             </View>
           ) : null}
+            </View>
+          ) : null}
         </Card>
 
         {/* Nhật ký ghi chú sửa chữa (thu gọn khi chưa có ghi chú) */}
@@ -2900,46 +2916,6 @@ export function TechJobScreen({ params }) {
             ) : null}
           </Card>
         ) : null}
-
-        {/* Lịch sử trạng thái (thu gọn mặc định ở cuối trang) */}
-        <Card style={{ marginTop: 12 }}>
-          <Tap
-            onPress={() => setShowTimeline((v) => !v)}
-            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
-          >
-            <Text style={[tx.h, { marginBottom: 0, flex: 1 }]}>
-              Dòng thời gian ({(o.history || []).length} mốc)
-            </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.primary }}>
-                {showTimeline ? 'Thu gọn' : 'Xem'}
-              </Text>
-              <View style={{ transform: [{ rotate: showTimeline ? '-90deg' : '90deg' }] }}>
-                <AppIcon name="chevron-right" size={14} color={C.primary} strokeWidth={2.2} />
-              </View>
-            </View>
-          </Tap>
-          {showTimeline ? (
-            <View style={{ marginTop: 12 }}>
-              {(o.history || []).map((h, i, arr) => {
-                const hm = STATUS_META[h.status] || STATUS_META.pending;
-                const last = i === arr.length - 1;
-                return (
-                  <View key={`${h.status}-${h.at}-${i}`} style={tx.histRow}>
-                    <View style={tx.histRail}>
-                      <View style={[tx.histDot, { backgroundColor: hm.fg }]} />
-                      {!last ? <View style={tx.histLine} /> : null}
-                    </View>
-                    <View style={{ flex: 1, paddingBottom: last ? 0 : 12 }}>
-                      <Text style={{ fontWeight: '800', color: C.ink, fontSize: 14 }}>{hm.label}</Text>
-                      <Text style={[ui.meta, { marginTop: 2 }]}>{fmtDateTime(h.at)}</Text>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          ) : null}
-        </Card>
       </ScrollView>
 
       {/* ===== Thanh hành động ===== */}
