@@ -985,6 +985,7 @@ export function TechAccountScreen() {
 
           <Text style={{ fontSize: 18, fontWeight: '700', color: C.ink, marginTop: 20, marginBottom: 10, marginLeft: 2, letterSpacing: -0.2 }}>Tài khoản & Công việc</Text>
           <View style={tx.menu}>
+            <ListRow icon="wallet" label="Hoa hồng từng đơn" value="Tổng & chi tiết" onPress={() => nav.push('tech-commissions')} />
             <ListRow icon="banknote" label="Bàn giao tiền mặt" value="Nộp & lịch sử" onPress={() => nav.push('tech-handovers')} />
             <ListRow icon="bell" label="Thông báo" value={d.techUnread ? `${d.techUnread} mới` : ''} onPress={() => nav.push('tech-notifs')} />
             <ListRow icon="circle-user-round" label="Sửa thông tin kỹ thuật viên" onPress={openProfile} />

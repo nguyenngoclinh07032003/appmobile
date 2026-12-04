@@ -9,6 +9,7 @@ import BottomNav from './BottomNav';
 import { CUSTOMER_TABS, TECH_TABS, SCREENS, DARK_TOP, PHONE_W, BEZEL, AuthScreen } from './routes';
 import GuestHomeScreen from '../screens/auth/GuestHomeScreen';
 import { ScreenActiveCtx, useScreenActive } from './ScreenActiveContext';
+import { useKeyboardHeight } from '../utils/keyboard';
 
 export { ScreenActiveCtx, useScreenActive };
 
@@ -36,6 +37,7 @@ export function AnimatedScreen({ children, mode = 'stack' }) {
 export function Shell() {
   const { s, nav } = useApp();
   const { height: winHeight } = useWindowDimensions();
+  const kbHeight = useKeyboardHeight();
   const loggedIn = !!s.auth;
   const [authMode, setAuthMode] = React.useState(null);
   const previousLoggedIn = useRef(loggedIn);
@@ -69,8 +71,9 @@ export function Shell() {
   const iosInset = winHeight >= 852 ? 54 : winHeight >= 812 ? 47 : 20;
   const topInset = Platform.OS === 'android' ? StatusBar.currentHeight || 0 : Platform.OS === 'ios' ? iosInset : 0;
   // Android 15+ edge-to-edge: thanh điều hướng 3 nút hệ thống (||| □ <) cao ~48dp đè lên đáy màn hình.
-  // Chừa sẵn vùng đệm 48dp ngay dưới Shell để BottomNav, GuestHomeScreen và mọi thanh dock luôn nằm trọn phía trên.
+  // Chừa sẵn vùng đệm 48dp ngay dưới Shell; khi bàn phím mở thì thay bằng chiều cao bàn phím để toàn bộ nội dung trượt lên phía trên bàn phím.
   const androidBottomInset = Platform.OS === 'android' ? 48 : 0;
+  const bottomSpacer = kbHeight > 0 ? kbHeight : androidBottomInset;
 
   return (
     <View style={[st.fill, { backgroundColor: C.bg }]}>
@@ -109,12 +112,12 @@ export function Shell() {
               );
             })}
           </View>
-          {allowedStack.length === 0 ? <BottomNav /> : null}
+          {allowedStack.length === 0 && kbHeight === 0 ? <BottomNav /> : null}
           <ToastHost />
           <DialogHost />
         </>
       )}
-      {androidBottomInset > 0 ? <View style={{ height: androidBottomInset, backgroundColor: '#fff' }} /> : null}
+      {bottomSpacer > 0 ? <View style={{ height: bottomSpacer, backgroundColor: kbHeight > 0 ? C.bg : '#fff' }} /> : null}
     </View>
   );
 }

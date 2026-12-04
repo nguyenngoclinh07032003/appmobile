@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Modal, TextInput, ScrollView, Platform, Animated, Easing, KeyboardAvoidingView, Image,
+  View, Text, TouchableOpacity, StyleSheet, Modal, TextInput, ScrollView, Platform, Animated, Easing, Image, useWindowDimensions,
 } from 'react-native';
 import { C, R, shadow, toneOf, STATUS_META, grad } from '../../theme';
 import { formatVND, discountOf, isEstimate, isClean, durationText } from '../../constants/data';
 import { formatMinutesToSlotStr } from '../../utils/dateTime';
+import { useKeyboardHeight } from '../../utils/keyboard';
 import { useApp } from '../../context';
 import { toServiceImageUrl } from '../../utils/serviceImage';
 import { AppIcon, resolveIconColor } from './AppIcon';
@@ -674,6 +675,8 @@ const frameBox = (rect) => (rect ? { position: 'absolute', left: rect.left, top:
 
 export function Sheet({ visible, onClose, title, children, footer }) {
   const rect = React.useContext(FrameCtx);
+  const { height: winHeight } = useWindowDimensions();
+  const kbHeight = useKeyboardHeight({ forModal: true });
   const slide = useRef(new Animated.Value(60)).current;
   const fade = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -686,14 +689,23 @@ export function Sheet({ visible, onClose, title, children, footer }) {
       ]).start();
     }
   }, [visible, slide, fade]);
+  const sheetMaxH = kbHeight > 0
+    ? Math.max(220, winHeight - kbHeight - (Platform.OS === 'ios' ? 60 : 48))
+    : '88%';
   return (
     <Modal visible={visible} animationType="none" transparent onRequestClose={onClose}>
       <View style={frameBox(rect)}>
-        <KeyboardAvoidingView style={ui.modalWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[ui.modalWrap, kbHeight > 0 && { paddingBottom: kbHeight }]}>
           <Animated.View style={[ui.backdrop, { opacity: fade }]}>
             <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
           </Animated.View>
-          <Animated.View style={[ui.sheet, { transform: [{ translateY: slide }] }]}>
+          <Animated.View
+            style={[
+              ui.sheet,
+              { maxHeight: sheetMaxH, transform: [{ translateY: slide }] },
+              kbHeight > 0 && { paddingBottom: 12 },
+            ]}
+          >
             <View style={ui.handle} />
             <View style={ui.sheetHead}>
               <Text style={ui.sheetTitle}>{title}</Text>
@@ -702,9 +714,9 @@ export function Sheet({ visible, onClose, title, children, footer }) {
             <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ paddingBottom: footer ? 8 : 24 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               {children}
             </ScrollView>
-            {footer ? <View style={{ paddingTop: 8, paddingBottom: 20 }}>{footer}</View> : null}
+            {footer ? <View style={{ paddingTop: 8, paddingBottom: kbHeight > 0 ? 8 : 20 }}>{footer}</View> : null}
           </Animated.View>
-        </KeyboardAvoidingView>
+        </View>
         {visible ? <ToastHost /> : null}
       </View>
     </Modal>

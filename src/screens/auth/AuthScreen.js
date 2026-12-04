@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TextInput, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, Image, BackHandler,
+  View, Text, TextInput, StyleSheet, ScrollView, Platform, Image, BackHandler,
 } from 'react-native';
 import { C, shadow, grad } from '../../theme';
 import { useApp } from '../../context';
@@ -10,12 +10,13 @@ import { authErrorMessage } from '../../utils/authErrorMessages';
 const webNoOutline = Platform.select({ web: { outlineStyle: 'none' }, default: {} });
 
 function ModernField({
-  label, icon, value, onChangeText, placeholder, secure, keyboardType, autoCapitalize, right, error,
+  label, icon, value, onChangeText, placeholder, secure, keyboardType, autoCapitalize, right, error, onFocusField,
 }) {
   const [focused, setFocused] = useState(false);
+  const fieldYRef = useRef(0);
 
   return (
-    <View style={st.field}>
+    <View style={st.field} onLayout={(e) => { fieldYRef.current = e.nativeEvent.layout.y; }}>
       <Text style={st.label}>{label}</Text>
       <View
         style={[
@@ -39,7 +40,10 @@ function ModernField({
           keyboardType={keyboardType || 'default'}
           autoCapitalize={autoCapitalize || 'none'}
           autoCorrect={false}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            onFocusField?.(fieldYRef.current);
+          }}
           onBlur={() => setFocused(false)}
         />
         {right || null}
@@ -67,6 +71,16 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
   const submittingRef = useRef(false);
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const scrollRef = useRef(null);
+  const sheetYRef = useRef(200);
+  const scrollToField = (fieldY = 0) => {
+    setTimeout(() => {
+      scrollRef.current?.scrollTo?.({
+        y: Math.max(0, sheetYRef.current + fieldY - 24),
+        animated: true,
+      });
+    }, 120);
+  };
 
   useEffect(() => {
     if (resendLeft <= 0) return undefined;
@@ -181,8 +195,9 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
   };
 
   return (
-    <KeyboardAvoidingView style={st.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={st.fill}>
       <ScrollView
+        ref={scrollRef}
         style={st.fill}
         contentContainerStyle={st.scroll}
         keyboardShouldPersistTaps="handled"
@@ -228,7 +243,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
         </View>
 
         {/* Khối Card tương tác chính */}
-        <View style={st.sheet}>
+        <View style={st.sheet} onLayout={(e) => { sheetYRef.current = e.nativeEvent.layout.y; }}>
           {/* Tab chuyển Đăng nhập / Đăng ký */}
           {mode === 'login' || mode === 'register' ? (
             <View style={st.tabBar}>
@@ -273,6 +288,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
                   onChangeText={(t) => { setName(t); if (formErr) setFormErr(''); }}
                   placeholder="Nguyễn Văn An"
                   autoCapitalize="words"
+                  onFocusField={scrollToField}
                 />
 
                 <ModernField
@@ -282,6 +298,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
                   onChangeText={(t) => { setUsername(t); if (formErr) setFormErr(''); }}
                   placeholder="VD: nguyenvanan"
                   autoCapitalize="none"
+                  onFocusField={scrollToField}
                 />
 
                 <ModernField
@@ -292,6 +309,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
                   placeholder="tenban@gmail.com (dùng đăng nhập & nhận hoá đơn)"
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  onFocusField={scrollToField}
                 />
               </>
             )}
@@ -313,6 +331,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
                 placeholder="Nhập thư điện tử hoặc tên đăng nhập của bạn"
                 keyboardType="email-address"
                 autoCapitalize="none"
+                onFocusField={scrollToField}
               />
             )}
 
@@ -325,6 +344,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
                   onChangeText={(t) => { setOtp(t.replace(/\D/g, '').slice(0, 6)); if (formErr) setFormErr(''); }}
                   placeholder="Mã gửi trong thư điện tử"
                   keyboardType="number-pad"
+                  onFocusField={scrollToField}
                 />
                 <Tap onPress={resendResetOtp} style={{ alignSelf: 'flex-end', marginTop: -8, marginBottom: 10 }} disabled={busy || resendLeft > 0}>
                   <Text style={[st.forgotLink, (busy || resendLeft > 0) && { color: C.muted }]}>
@@ -342,6 +362,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
               onChangeText={(t) => { setPassword(t); if (formErr) setFormErr(''); }}
               placeholder={mode === 'login' ? 'Nhập mật khẩu của bạn' : 'Tối thiểu 8 ký tự'}
               secure={!showPw}
+              onFocusField={scrollToField}
               right={(
                 <Tap onPress={() => setShowPw(!showPw)} style={st.eyeToggle} hitSlop={10}>
                   <AppIcon name={showPw ? 'eye' : 'eye-off'} size={18} color={C.muted} strokeWidth={2} />
@@ -358,6 +379,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
                 onChangeText={(t) => { setPassword2(t); if (formErr) setFormErr(''); }}
                 placeholder="Nhập lại mật khẩu"
                 secure={!showPw}
+                onFocusField={scrollToField}
               />
             )}
 
@@ -418,7 +440,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
           </View>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 

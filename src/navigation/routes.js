@@ -10,7 +10,7 @@ import {
   ProfileScreen, HelpScreen, TermsScreen,
 } from '../screens/misc';
 import {
-  TechJobsScreen, TechAttendanceScreen, TechScheduleScreen, TechNotifsScreen, TechAccountScreen, TechJobScreen, TechHandoversScreen,
+  TechJobsScreen, TechAttendanceScreen, TechScheduleScreen, TechNotifsScreen, TechAccountScreen, TechJobScreen, TechHandoversScreen, TechCommissionsScreen,
 } from '../screens/tech';
 import AuthScreen from '../screens/auth';
 
@@ -48,6 +48,7 @@ export const SCREENS = {
   'tech-job': TechJobScreen,
   'tech-notifs': TechNotifsScreen,
   'tech-handovers': TechHandoversScreen,
+  'tech-commissions': TechCommissionsScreen,
 };
 
 export const DARK_TOP = ['home', 'personal', 'tech-jobs', 'tech-account'];
