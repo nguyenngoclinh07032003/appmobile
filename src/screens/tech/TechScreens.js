@@ -1457,6 +1457,9 @@ export function TechJobScreen({ params }) {
   const aRef = useRef(a);
   aRef.current = a;
   const jobReqId = o?.dbRequestId || null;
+  // Việc đã xong / đã hủy: server không cho thợ vào phòng realtime của đơn nữa (chỉ phân công ACTIVE hoặc đơn
+  // đang chờ thanh toán) -> không xin vào phòng, tránh cảnh báo "Không vào được phòng đơn …: FORBIDDEN".
+  const liveRoomReqId = jobReqId && !['done', 'cancelled'].includes(o?.status) ? jobReqId : null;
 
   const myTechCode = s.techProfile?.code || TECH_ME.code;
   const mine = Boolean(o) && (
@@ -1498,18 +1501,18 @@ export function TechJobScreen({ params }) {
   }, [repairNoteCount]);
 
   useEffect(() => {
-    if (!jobReqId) return undefined;
-    aRef.current?.joinOrderRoom?.(jobReqId);
+    if (!liveRoomReqId) return undefined;
+    aRef.current?.joinOrderRoom?.(liveRoomReqId);
     return () => {
-      aRef.current?.leaveOrderRoom?.(jobReqId);
+      aRef.current?.leaveOrderRoom?.(liveRoomReqId);
     };
-  }, [jobReqId]);
+  }, [liveRoomReqId]);
 
   useEffect(() => {
-    if (jobReqId && mine) {
-      resubscribeOrderRoom(jobReqId);
+    if (liveRoomReqId && mine) {
+      resubscribeOrderRoom(liveRoomReqId);
     }
-  }, [jobReqId, mine]);
+  }, [liveRoomReqId, mine]);
 
   // Realtime: thợ phụ / thợ chính tick xong một bước -> tải lại đúng việc đang mở để đồng đội thấy ngay tiến độ mới.
   useEffect(() => {

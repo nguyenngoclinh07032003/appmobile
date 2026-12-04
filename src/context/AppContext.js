@@ -2490,7 +2490,8 @@ export function AppProvider({ children }) {
             // eslint-disable-next-line no-console
             console.warn("[HRMSS Sync Warn][Tech.getTechnicianJobs]", jobsRes.status, jobsRes.code, jobsRes.message);
           }
-          if (!techMatRes.ok) {
+          // _skipped: lần đồng bộ này cố ý không tải vật tư (giới hạn tần suất) — không phải lỗi, không cảnh báo.
+          if (!techMatRes.ok && !techMatRes._skipped) {
             // eslint-disable-next-line no-console
             console.warn("[HRMSS Sync Warn][Tech.getTechnicianMaterials]", techMatRes.status, techMatRes.code, techMatRes.message);
           }
