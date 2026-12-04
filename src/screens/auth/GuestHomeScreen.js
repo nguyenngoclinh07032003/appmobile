@@ -149,7 +149,7 @@ function ServicesTab({ onLogin, onRetryCatalog }) {
         </View>
       ) : null}
       <View style={{ marginTop: 12 }}>
-        <ActionButton title="Đăng nhập để đặt dịch vụ" onPress={onLogin} />
+        <ActionButton title="Đăng nhập để đặt dịch vụ" onPress={onLogin} style={styles.centerAction} />
       </View>
       <Text style={styles.disclaimer}>Giá hiển thị là giá tham khảo; kỹ thuật viên sẽ khảo sát và gửi báo giá trước khi thực hiện.</Text>
     </ScrollView>
@@ -272,6 +272,8 @@ const styles = StyleSheet.create({
   lockedBenefitText: { color: C.ink2, fontSize: 12, fontWeight: '700' },
   // Nút đăng nhập của màn khóa (Hoạt động / Cá nhân khi chưa đăng nhập): nằm giữa, không lệch trái như nút ở trang chủ.
   lockedAction: { alignSelf: 'center', marginTop: 0 },
+  // Nút "Đăng nhập để đặt dịch vụ" cuối tab Dịch vụ: nằm giữa (giữ khoảng cách trên như cũ).
+  centerAction: { alignSelf: 'center' },
   registerLink: { marginTop: 14, padding: 8 },
   registerLinkText: { color: C.muted, fontSize: 12 },
   bottomNav: { flexDirection: 'row', alignItems: 'center', paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 22 : 10, backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },
