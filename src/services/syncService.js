@@ -561,6 +561,14 @@ export const mapBackendBill = (summary) => {
     cashClaimPending: Boolean(summary.cash_claim_pending),
     paymentMethod: summary.payment_method || null,
     cashToCollect: summary.cash_to_collect != null ? Number(summary.cash_to_collect) : null,
+    // Hoa hồng của thợ (chỉ /technician/jobs/:id/bill, chỉ khi đơn COMPLETED). amount = null: server chưa có công thức.
+    commission: summary.commission
+      ? {
+          amount: summary.commission.amount == null ? null : Number(summary.commission.amount),
+          materialPercent: Number(summary.commission.material_commission_percent) || 0,
+          laborPercent: Number(summary.commission.labor_share_percent) || 0,
+        }
+      : null,
   };
 };
 // Đơn bảo hành mà thợ kết luận ngoài bảo hành thì tính tiền như đơn thường (backend effectiveRequestType).

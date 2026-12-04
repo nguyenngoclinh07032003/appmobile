@@ -1863,6 +1863,22 @@ export function TechJobScreen({ params }) {
           </Card>
         ) : null}
 
+        {/* ===== Hoa hồng của thợ: chỉ khi đơn đã hoàn thành (server trả bill.commission), số tiền do server tính ===== */}
+        {!isSupport && o.status === 'done' && o.bill?.commission ? (
+          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <AppIcon name="banknote" size={16} color={C.primary} strokeWidth={2.2} />
+              <Text style={{ fontWeight: '800', color: C.primary, fontSize: 13.5, flex: 1 }}>HOA HỒNG CỦA BẠN</Text>
+              <Text style={{ fontWeight: '900', color: C.ink, fontSize: 16 }}>
+                {o.bill.commission.amount == null ? 'Chưa có công thức' : formatVND(o.bill.commission.amount)}
+              </Text>
+            </View>
+            <Text style={{ color: C.ink2, fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
+              Hoa hồng {o.bill.commission.materialPercent}% trên tổng tiền dịch vụ của đơn {o.code} (không tính vật tư).
+            </Text>
+          </Card>
+        ) : null}
+
         {/* ===== Đã gửi yêu cầu tái khám ===== */}
         {!isSupport && o.followUpRequested ? (
           <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>

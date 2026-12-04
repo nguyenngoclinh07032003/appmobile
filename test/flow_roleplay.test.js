@@ -1041,3 +1041,14 @@ describe('Bổ sung: ánh xạ trạng thái', () => {
     assert.equal(MATERIALS.find((m) => m.dbId === 18).price, 120000);
   });
 });
+
+// Hoa hồng của thợ: server trả bill.commission khi đơn COMPLETED (amount null = chưa có công thức).
+test('mapBackendBill: đọc khối hoa hồng của thợ', () => {
+  const base = { bill: { amount_due: 300000 } };
+  assert.equal(mapBackendBill(base).commission, null);
+  assert.deepEqual(
+    mapBackendBill({ ...base, commission: { amount: 30000, material_commission_percent: 15, labor_share_percent: 70 } }).commission,
+    { amount: 30000, materialPercent: 15, laborPercent: 70 },
+  );
+  assert.equal(mapBackendBill({ ...base, commission: { amount: null, material_commission_percent: 15 } }).commission.amount, null);
+});
