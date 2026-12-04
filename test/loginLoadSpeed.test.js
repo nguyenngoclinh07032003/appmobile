@@ -3,8 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const ctx = readFileSync(new URL('../src/context/AppContext.js', import.meta.url), 'utf8');
-const home = readFileSync(new URL('../src/screens/home/HomeScreen.js', import.meta.url), 'utf8');
+// Bỏ \r để chạy đúng cả trên Windows (git đổi xuống dòng sang CRLF) lẫn CI Linux.
+const readSrc = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const ctx = readSrc('../src/context/AppContext.js');
+const home = readSrc('../src/screens/home/HomeScreen.js');
 
 const between = (src, start, end) => {
   const i = src.indexOf(start);

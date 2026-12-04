@@ -11,9 +11,9 @@ const TABS = [
   { id: 'activity', label: 'Hoạt động', icon: 'clipboard-list' },
   { id: 'personal', label: 'Cá nhân', icon: 'user' },
 ];
-function ActionButton({ title, onPress, secondary = false }) {
+function ActionButton({ title, onPress, secondary = false, style }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={[styles.actionButton, secondary ? styles.secondaryAction : styles.primaryAction]}>
+    <Pressable onPress={onPress} accessibilityRole="button" style={[styles.actionButton, secondary ? styles.secondaryAction : styles.primaryAction, style]}>
       <Text style={[styles.actionText, secondary && styles.secondaryActionText]}>{title}</Text>
       {!secondary ? <AppIcon icon="chevron-right" size={17} color="#fff" /> : null}
     </Pressable>
@@ -173,7 +173,7 @@ function LockedTab({ tab, onLogin, onRegister }) {
       <Text style={styles.lockedTitle}>{title}</Text>
       <Text style={styles.lockedBody}>{body}</Text>
       <View style={styles.lockedBenefits}>{points.map((point) => <View key={point} style={styles.lockedBenefit}><AppIcon icon="check" size={16} color={C.green} /><Text style={styles.lockedBenefitText}>{point}</Text></View>)}</View>
-      <ActionButton title="Đăng nhập để tiếp tục" onPress={onLogin} />
+      <ActionButton title="Đăng nhập để tiếp tục" onPress={onLogin} style={styles.lockedAction} />
       <Pressable onPress={onRegister} style={styles.registerLink}><Text style={styles.registerLinkText}>Chưa có tài khoản? <Text style={{ fontWeight: '900', color: C.primary }}>Đăng ký ngay</Text></Text></Pressable>
     </ScrollView>
   );
@@ -270,6 +270,8 @@ const styles = StyleSheet.create({
   lockedBenefits: { width: '100%', maxWidth: 340, marginTop: 22, marginBottom: 22, padding: 15, borderRadius: 17, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, gap: 14 },
   lockedBenefit: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   lockedBenefitText: { color: C.ink2, fontSize: 12, fontWeight: '700' },
+  // Nút đăng nhập của màn khóa (Hoạt động / Cá nhân khi chưa đăng nhập): nằm giữa, không lệch trái như nút ở trang chủ.
+  lockedAction: { alignSelf: 'center', marginTop: 0 },
   registerLink: { marginTop: 14, padding: 8 },
   registerLinkText: { color: C.muted, fontSize: 12 },
   bottomNav: { flexDirection: 'row', alignItems: 'center', paddingTop: 8, paddingBottom: Platform.OS === 'ios' ? 22 : 10, backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.line },

@@ -710,10 +710,25 @@ export function OrderScreen({ params }) {
     u.toast(`Đã sao chép mã đơn ${o.code}`);
   };
 
+  // Backend chỉ trả SĐT thợ khi thợ còn đang phục vụ đơn (bảo vệ số cá nhân của thợ).
+  // Đơn đã xong / đã huỷ -> khách liên hệ tổng đài, giống các app gọi thợ / gọi xe.
+  const jobClosed = o.status === 'done' || o.status === 'cancelled';
   const callTechnician = () => {
+    if (jobClosed) {
+      u.call();
+      return;
+    }
     const techPhone = String(o.tech?.phone || '').replace(/[^\d+]/g, '');
     if (!techPhone) {
-      u.alert('Chưa có số điện thoại', 'Số điện thoại kỹ thuật viên chưa sẵn sàng.', '📞');
+      u.dialog({
+        icon: '📞',
+        title: 'Chưa gọi được kỹ thuật viên',
+        message: `Hệ thống chưa có số điện thoại của kỹ thuật viên cho đơn này. Vui lòng gọi tổng đài ${HOTLINE} để được kết nối.`,
+        actions: [
+          { label: 'Đóng', variant: 'ghost' },
+          { label: `Gọi tổng đài ${HOTLINE}`, onPress: u.call },
+        ],
+      });
       return;
     }
     Linking.openURL(`tel:${techPhone}`).catch(() => {});
@@ -1193,7 +1208,7 @@ export function OrderScreen({ params }) {
                     </View>
                     <Tap style={mx.dmxCallBtn} onPress={callTechnician} activeOpacity={0.8}>
                       <AppIcon name="phone" size={14} color="#FFFFFF" strokeWidth={2.3} />
-                      <Text style={mx.dmxCallBtnText}>Gọi điện</Text>
+                      <Text style={mx.dmxCallBtnText}>{jobClosed ? 'Tổng đài' : 'Gọi điện'}</Text>
                     </Tap>
                   </View>
 
