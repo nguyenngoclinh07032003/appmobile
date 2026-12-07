@@ -39,7 +39,8 @@ test('warrantyPolicy: eligible=true nhưng available_dates=[] -> noWorkingDaysLe
       available_dates: [],
       available_slots_today: [],
     },
-    { now: new Date('2026-12-06T09:00:00+07:00') },
+    null,
+    new Date('2026-12-06T09:00:00+07:00'),
   );
   assert.equal(res.ok, true);
   assert.equal(res.noWorkingDaysLeft, true);
