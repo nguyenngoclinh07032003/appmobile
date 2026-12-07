@@ -17,6 +17,7 @@ import { useScreenActive } from '../../navigation/ScreenActiveContext';
 import {
   Tap, Btn, IconBtn, IconBox, Card, TopBar, SectionTitle, Chip, Badge, Stars, Field, Sheet, Radio,
   EmptyState, ServiceRow, Progress, Media, ListRow, HScroll, ui, AppIcon,
+  AttachmentImage, AttachmentScopeProvider,
   TimeRangeSlider, minutesToSlotStr, resolveSemanticTone,
 } from '../../components';
 import {
@@ -849,6 +850,7 @@ export function OrderScreen({ params }) {
   );
 
   return (
+    <AttachmentScopeProvider requestId={o.dbRequestId} jobId={o.dbAssignmentId}>
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <TopBar title={o.kind === 'warranty' ? 'Đơn bảo hành' : o.kind === 'followup' ? 'Lịch hẹn tái khám' : 'Chi tiết đơn hàng'} />
 
@@ -1162,10 +1164,21 @@ export function OrderScreen({ params }) {
                                 <Tap
                                   key={ev.id || `cust_oow_${idx}`}
                                   style={mx.thumb}
-                                  onPress={() => setPreviewOrderPhoto({ uri: ev.uri, title: ev.note || 'Ảnh minh chứng ngoài bảo hành' })}
+                                  onPress={() =>
+                                    setPreviewOrderPhoto({
+                                      uri: ev.uri,
+                                      attachmentId: ev.dbAttachmentId ?? ev.attachment_id ?? null,
+                                      title: ev.note || 'Ảnh minh chứng ngoài bảo hành',
+                                    })
+                                  }
                                   scaleTo={0.97}
                                 >
-                                  <Image source={{ uri: ev.uri }} style={{ width: '100%', height: '100%' }} />
+                                  <AttachmentImage
+                                    uri={ev.uri}
+                                    attachmentId={ev.dbAttachmentId ?? ev.attachment_id ?? null}
+                                    style={{ width: '100%', height: '100%' }}
+                                    compact
+                                  />
                                 </Tap>
                               ))}
                             </View>
@@ -1177,8 +1190,29 @@ export function OrderScreen({ params }) {
                           <Text style={{ fontSize: 12, color: C.muted, fontWeight: '600', marginBottom: 6 }}>Hình ảnh triệu chứng ban đầu</Text>
                           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                             {o.attachments.map((att) => (
-                              <Tap key={att.id} style={mx.thumb} onPress={() => att.uri && setPreviewOrderPhoto({ uri: att.uri, title: att.note || 'Hình ảnh triệu chứng ban đầu' })} scaleTo={0.97}>
-                                {att.uri ? <Image source={{ uri: att.uri }} style={{ width: '100%', height: '100%' }} /> : <AppIcon name="image" size={22} color={C.muted} />}
+                              <Tap
+                                key={att.id}
+                                style={mx.thumb}
+                                onPress={() =>
+                                  att.uri &&
+                                  setPreviewOrderPhoto({
+                                    uri: att.uri,
+                                    attachmentId: att.dbAttachmentId ?? att.attachment_id ?? null,
+                                    title: att.note || 'Hình ảnh triệu chứng ban đầu',
+                                  })
+                                }
+                                scaleTo={0.97}
+                              >
+                                {att.uri ? (
+                                  <AttachmentImage
+                                    uri={att.uri}
+                                    attachmentId={att.dbAttachmentId ?? att.attachment_id ?? null}
+                                    style={{ width: '100%', height: '100%' }}
+                                    compact
+                                  />
+                                ) : (
+                                  <AppIcon name="image" size={22} color={C.muted} />
+                                )}
                               </Tap>
                             ))}
                           </View>
@@ -1412,10 +1446,21 @@ export function OrderScreen({ params }) {
                             <Tap
                               key={ev.id || `top_oow_${idx}`}
                               style={mx.thumb}
-                              onPress={() => setPreviewOrderPhoto({ uri: ev.uri, title: ev.note || 'Ảnh minh chứng ngoài bảo hành' })}
+                              onPress={() =>
+                                setPreviewOrderPhoto({
+                                  uri: ev.uri,
+                                  attachmentId: ev.dbAttachmentId ?? ev.attachment_id ?? null,
+                                  title: ev.note || 'Ảnh minh chứng ngoài bảo hành',
+                                })
+                              }
                               scaleTo={0.97}
                             >
-                              <Image source={{ uri: ev.uri }} style={{ width: '100%', height: '100%' }} />
+                              <AttachmentImage
+                                uri={ev.uri}
+                                attachmentId={ev.dbAttachmentId ?? ev.attachment_id ?? null}
+                                style={{ width: '100%', height: '100%' }}
+                                compact
+                              />
                             </Tap>
                           ))}
                         </View>
@@ -2366,10 +2411,26 @@ export function OrderScreen({ params }) {
                   <Tap
                     key={e.id}
                     style={mx.thumb}
-                    onPress={() => e.uri && setPreviewOrderPhoto({ uri: e.uri, title: e.note || 'Hình ảnh đính kèm đơn' })}
+                    onPress={() =>
+                      e.uri &&
+                      setPreviewOrderPhoto({
+                        uri: e.uri,
+                        attachmentId: e.dbAttachmentId ?? e.attachment_id ?? null,
+                        title: e.note || 'Hình ảnh đính kèm đơn',
+                      })
+                    }
                     scaleTo={0.97}
                   >
-                    {e.uri ? <Image source={{ uri: e.uri }} style={{ width: '100%', height: '100%' }} /> : <Text style={{ fontSize: 24 }}>🖼️</Text>}
+                    {e.uri ? (
+                      <AttachmentImage
+                        uri={e.uri}
+                        attachmentId={e.dbAttachmentId ?? e.attachment_id ?? null}
+                        style={{ width: '100%', height: '100%' }}
+                        compact
+                      />
+                    ) : (
+                      <Text style={{ fontSize: 24 }}>🖼️</Text>
+                    )}
                   </Tap>
                 ))}
               </View>
@@ -2404,10 +2465,21 @@ export function OrderScreen({ params }) {
                       <Tap
                         key={ph.id || `done_ph_${idx}`}
                         style={{ width: 78, height: 78, borderRadius: R.md, overflow: 'hidden', borderWidth: 1.5, borderColor: C.greenBorder, backgroundColor: C.card }}
-                        onPress={() => setPreviewOrderPhoto({ uri: ph.uri, title: ph.note || 'Hình ảnh hoàn thành công việc' })}
+                        onPress={() =>
+                          setPreviewOrderPhoto({
+                            uri: ph.uri,
+                            attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                            title: ph.note || 'Hình ảnh hoàn thành công việc',
+                          })
+                        }
                         scaleTo={0.97}
                       >
-                        <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                        <AttachmentImage
+                          uri={ph.uri}
+                          attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                          style={{ width: '100%', height: '100%' }}
+                          compact
+                        />
                       </Tap>
                     ))}
                   </View>
@@ -2423,12 +2495,20 @@ export function OrderScreen({ params }) {
                       <Tap
                         key={ph.id || `rep_rcpt_${idx}`}
                         style={{ width: 84, alignItems: 'flex-start' }}
-                        onPress={() => setPreviewOrderPhoto({ uri: ph.uri, title: `Hoá đơn vật tư · ${ph.label}` })}
+                        onPress={() =>
+                          setPreviewOrderPhoto({
+                            uri: ph.uri,
+                            attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                            title: `Hoá đơn vật tư · ${ph.label}`,
+                          })
+                        }
                         scaleTo={0.97}
                       >
-                        <Image
-                          source={{ uri: ph.uri }}
+                        <AttachmentImage
+                          uri={ph.uri}
+                          attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
                           style={{ width: 78, height: 78, borderRadius: R.md, borderWidth: 1.5, borderColor: C.primaryBorder, backgroundColor: C.surface }}
+                          compact
                         />
                         <Text style={[ui.meta, { fontSize: 11, marginTop: 3, color: C.primary, fontWeight: '700' }]} numberOfLines={2}>
                           {ph.label}
@@ -2731,12 +2811,20 @@ export function OrderScreen({ params }) {
                     <Tap
                       key={ph.id || `cost_rcpt_${idx}`}
                       style={{ width: 82, alignItems: 'flex-start' }}
-                      onPress={() => setPreviewOrderPhoto({ uri: ph.uri, title: `Hoá đơn vật tư · ${ph.label}` })}
+                      onPress={() =>
+                        setPreviewOrderPhoto({
+                          uri: ph.uri,
+                          attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                          title: `Hoá đơn vật tư · ${ph.label}`,
+                        })
+                      }
                       scaleTo={0.97}
                     >
-                      <Image
-                        source={{ uri: ph.uri }}
+                      <AttachmentImage
+                        uri={ph.uri}
+                        attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
                         style={{ width: 74, height: 74, borderRadius: R.sm, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }}
+                        compact
                       />
                       <Text style={[ui.meta, { fontSize: 11, marginTop: 3, color: C.primary, fontWeight: '700' }]} numberOfLines={2}>
                         {ph.label}
@@ -3063,7 +3151,12 @@ export function OrderScreen({ params }) {
         title={previewOrderPhoto?.title || 'Hình ảnh đơn hàng'}
       >
         {previewOrderPhoto?.uri ? (
-          <Image source={{ uri: previewOrderPhoto.uri }} style={{ width: '100%', height: 280, borderRadius: R.md, backgroundColor: C.surface }} resizeMode="contain" />
+          <AttachmentImage
+            uri={previewOrderPhoto.uri}
+            attachmentId={previewOrderPhoto.attachmentId ?? null}
+            style={{ width: '100%', height: 280, borderRadius: R.md, backgroundColor: C.surface }}
+            resizeMode="contain"
+          />
         ) : null}
       </Sheet>
       <Sheet
@@ -3283,7 +3376,12 @@ export function OrderScreen({ params }) {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {editAtts.map((att) => (
             <View key={att.id} style={mx.thumb}>
-              <Image source={{ uri: att.uri }} style={{ width: '100%', height: '100%' }} />
+              <AttachmentImage
+                uri={att.uri}
+                attachmentId={att.dbAttachmentId ?? att.attachment_id ?? null}
+                style={{ width: '100%', height: '100%' }}
+                compact
+              />
               <Tap style={mx.thumbX} onPress={() => setEditAtts((p) => p.filter((x) => x.id !== att.id))} hitSlop={6}>
                 <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>✕</Text>
               </Tap>
@@ -3315,6 +3413,7 @@ export function OrderScreen({ params }) {
         }}
       />
     </View>
+    </AttachmentScopeProvider>
   );
 }
 

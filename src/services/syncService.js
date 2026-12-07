@@ -11,6 +11,7 @@ import {
 import { toVnParts, vnDateKey } from '../utils/vnTime';
 import { formatMinutesToSlotStr } from '../utils/dateTime';
 import { viNotification, toVietnamese } from '../utils/viText';
+import { resolveAttachmentUrl } from '../utils/attachmentImage';
 import {
   parseExternalPartDesc,
   parseDepositFinalizedNotes,
@@ -1699,7 +1700,7 @@ export const mapBackendPhotoToEvidence = (row) => {
     id: row?.attachment_id != null ? `att-${row.attachment_id}` : `att-${row?.id || Math.random().toString(36).slice(2, 8)}`,
     dbAttachmentId: row?.attachment_id ?? row?.id ?? null,
     procedureStepId: row?.procedure_step_id ?? null,
-    uri: row?.image_url || row?.file_url || row?.url || row?.uri || '',
+    uri: resolveAttachmentUrl(row?.image_url || row?.file_url || row?.url || row?.uri || '') || '',
     stage,
     evidenceType: rawType || null,
     note,

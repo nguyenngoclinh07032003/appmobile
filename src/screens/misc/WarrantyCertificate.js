@@ -6,7 +6,7 @@ import { View, Text, Image, StyleSheet } from 'react-native';
 import { C, R, grad } from '../../theme';
 import { catLabel, SAFETY_CHECKLIST_ITEMS, HOTLINE } from '../../constants/data';
 import { fmtDate, fmtDateTime } from '../../context';
-import { AppIcon, Badge, Tap } from '../../components';
+import { AppIcon, AttachmentImage, Badge, Tap } from '../../components';
 import { MATERIAL_WARRANTY_STATUS_META, extractMaterialWarrantiesFromQuotations } from '../../utils/materialWarranty';
 import { extractOrderReceiptPhotos, normalizeExternalPartName } from '../../utils/externalPartsPricing';
 
@@ -311,10 +311,21 @@ export function WarrantyCertificate({ o, winfo, tierWarrantyDays, onPreviewPhoto
                 key={ph.id || `cert_rcpt_${idx}`}
                 style={{ width: 80, alignItems: 'flex-start' }}
                 disabled={!onPreviewPhoto}
-                onPress={() => onPreviewPhoto?.({ uri: ph.uri, title: `Hoá đơn vật tư · ${ph.label}` })}
+                onPress={() =>
+                  onPreviewPhoto?.({
+                    uri: ph.uri,
+                    attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                    title: `Hoá đơn vật tư · ${ph.label}`,
+                  })
+                }
               >
                 <View style={[st.photoThumb, { borderColor: C.primaryBorder }]}>
-                  <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                  <AttachmentImage
+                    uri={ph.uri}
+                    attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                    style={{ width: '100%', height: '100%' }}
+                    compact
+                  />
                 </View>
                 <Text style={{ fontSize: 11, color: C.primary, fontWeight: '700', marginTop: 3 }} numberOfLines={2}>
                   {ph.label}
@@ -337,9 +348,20 @@ export function WarrantyCertificate({ o, winfo, tierWarrantyDays, onPreviewPhoto
                     key={ph.id || `cert_init_${idx}`}
                     style={st.photoThumb}
                     disabled={!onPreviewPhoto}
-                    onPress={() => onPreviewPhoto?.({ uri: ph.uri, title: 'Ảnh trước khi sửa' })}
+                    onPress={() =>
+                      onPreviewPhoto?.({
+                        uri: ph.uri,
+                        attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                        title: 'Ảnh trước khi sửa',
+                      })
+                    }
                   >
-                    <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                    <AttachmentImage
+                      uri={ph.uri}
+                      attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                      style={{ width: '100%', height: '100%' }}
+                      compact
+                    />
                   </Tap>
                 ))}
               </View>
@@ -354,9 +376,20 @@ export function WarrantyCertificate({ o, winfo, tierWarrantyDays, onPreviewPhoto
                     key={ph.id || `cert_after_${idx}`}
                     style={[st.photoThumb, { borderColor: C.greenBorder }]}
                     disabled={!onPreviewPhoto}
-                    onPress={() => onPreviewPhoto?.({ uri: ph.uri, title: 'Ảnh sau khi hoàn thành bàn giao' })}
+                    onPress={() =>
+                      onPreviewPhoto?.({
+                        uri: ph.uri,
+                        attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                        title: 'Ảnh sau khi hoàn thành bàn giao',
+                      })
+                    }
                   >
-                    <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                    <AttachmentImage
+                      uri={ph.uri}
+                      attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                      style={{ width: '100%', height: '100%' }}
+                      compact
+                    />
                   </Tap>
                 ))}
               </View>

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { API_BASE_URL, APP_CONFIG } from '../constants/config';
 import { xhrFetch } from './xhrFetch';
+import { inferUploadFileMeta } from '../utils/attachmentImage';
 import { viServerMessage, viFieldError, toVietnamese, viNonWorkingDayDetail, viBookingWindowDetail, extractDuplicateRequestCode } from '../utils/viText';
 
 // Mã lỗi nghĩa là việc không còn được giao cho thợ / đã hết hạn / đã có thợ khác nhận.
@@ -499,11 +500,12 @@ async function rawRequest(endpoint, options = {}) {
 async function uploadFile(uri, fileName, fields = {}) {
   try {
     const form = new FormData();
+    const meta = inferUploadFileMeta(uri, fileName);
     if (/^(data|blob):/.test(String(uri))) {
       const blob = await (await fetch(uri)).blob();
-      form.append('file', blob, fileName);
+      form.append('file', blob, meta.name);
     } else {
-      form.append('file', { uri, name: fileName, type: 'image/jpeg' });
+      form.append('file', { uri, name: meta.name, type: meta.type });
     }
     Object.entries(fields).forEach(([k, v]) => form.append(k, v));
     return await apiRequest('/uploads', { method: 'POST', formData: form, timeout: 30000 });
@@ -840,6 +842,12 @@ export const hrmssApi = {
   async listRequestPhotos(requestId) {
     return apiRequest(`/uploads?request_id=${encodeURIComponent(requestId)}`, {
       silentNotFoundCodes: ['REQUEST_NOT_FOUND', 'JOB_NOT_FOUND'],
+    });
+  },
+  // Lấy lại URL ký 15 phút cho đúng 1 ảnh (GET /uploads/:id) khi màn hình chỉ xem đơn lẻ hoặc link hết hạn.
+  async getPhoto(attachmentId) {
+    return apiRequest(`/uploads/${encodeURIComponent(attachmentId)}`, {
+      silentNotFoundCodes: ['ATTACHMENT_NOT_FOUND'],
     });
   },
   async updatePhotoNote(attachmentId, description) {

@@ -5,7 +5,7 @@ import { View, Text, Image, StyleSheet } from 'react-native';
 import { C, R } from '../../../theme';
 import { formatVND, formatNumberInput } from '../../../constants/data';
 import { useApp, bookedValue, tierPartDiscountAmount, lateDiscountAmount, getPendingExternalEstimates } from '../../../context';
-import { Btn, Field, Sheet, Stepper, Tap, ui, AppIcon, Badge } from '../../../components';
+import { Btn, Field, Sheet, Stepper, Tap, ui, AppIcon, Badge, AttachmentImage } from '../../../components';
 import { pickCamera, pickImage } from '../../../utils/media';
 import { formatRangeVND, normalizeExternalPartName, matchReceiptsToQuoteLines } from '../../../utils/externalPartsPricing';
 import { validateQuoteItemWarrantyFields } from '../../../utils/materialWarranty';
@@ -370,9 +370,22 @@ export function ExternalPartsFinalizeSheet({
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 {previewUri ? (
                   <View style={{ position: 'relative' }}>
-                    <Tap onPress={() => onPreviewPhoto?.({ uri: previewUri, title: `Hoá đơn vật tư · ${p.name}` })}>
+                    <Tap
+                      onPress={() =>
+                        onPreviewPhoto?.({
+                          uri: previewUri,
+                          attachmentId: p.receiptId ?? null,
+                          title: `Hoá đơn vật tư · ${p.name}`,
+                        })
+                      }
+                    >
                       <View style={st.thumb}>
-                        <Image source={{ uri: previewUri }} style={{ width: '100%', height: '100%' }} />
+                        <AttachmentImage
+                          uri={previewUri}
+                          attachmentId={p.receiptId ?? null}
+                          style={{ width: '100%', height: '100%' }}
+                          compact
+                        />
                       </View>
                     </Tap>
                     {p.receiptUri ? (

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Image, StyleSheet } from 'react-native';
 import { C, R } from '../../theme';
-import { Tap, Badge, ui, AppIcon } from '../common';
+import { Tap, Badge, ui, AppIcon, AttachmentImage } from '../common';
 import {
   getServiceSectionKey,
   getServiceSectionStats,
@@ -177,12 +177,18 @@ export function ProcedureStepRow({ step, first = false, evidence = [], onPreview
               onPress={() =>
                 onPreviewPhoto?.({
                   uri: ph.uri,
+                  attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
                   title: `Ảnh bước ${step.step_no}: ${step.title}`,
                 })
               }
               scaleTo={0.97}
             >
-              <Image source={{ uri: ph.uri }} style={styles.photoImg} />
+              <AttachmentImage
+                uri={ph.uri}
+                attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                style={styles.photoImg}
+                compact
+              />
             </Tap>
           ))}
         </View>

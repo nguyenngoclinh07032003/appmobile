@@ -7,7 +7,7 @@ import React, { useState } from 'react';
 import { View, Text, Image, TextInput, StyleSheet } from 'react-native';
 import { C, R } from '../../../theme';
 import { DIAG_TAGS, DIAG_FINDINGS, DIAG_ACTIONS, categorySlugOf } from '../../../constants/data';
-import { Tap, Card, Field, AppIcon } from '../../../components';
+import { Tap, Card, Field, AppIcon, AttachmentImage } from '../../../components';
 import { parseSymptomPhotoTitle } from './useQuoteDraft';
 
 // Chèn / bỏ một cụm từ gợi ý trong ô văn bản (ngăn cách bằng dấu phẩy).
@@ -322,7 +322,12 @@ export function SymptomSection({
                             {photoUri ? (
                               <View style={st.symPhotoRow}>
                                 <View style={st.photo}>
-                                  <Image source={{ uri: photoUri }} style={{ width: '100%', height: '100%' }} />
+                                  <AttachmentImage
+                                    uri={photoUri}
+                                    attachmentId={item.photos?.[item.photos.length - 1]?.dbAttachmentId ?? null}
+                                    style={{ width: '100%', height: '100%' }}
+                                    compact
+                                  />
                                   <Tap
                                     style={st.photoX}
                                     disabled={isBusy}

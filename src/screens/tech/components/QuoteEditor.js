@@ -5,7 +5,7 @@ import { View, Text, StyleSheet, Image } from 'react-native';
 import { C, R } from '../../../theme';
 import { formatVND, formatNumberInput } from '../../../constants/data';
 import { useApp, bookedValue, tierPartDiscountAmount, lateDiscountAmount, getPendingExternalEstimates, validateQuoteItemWarrantyFields } from '../../../context';
-import { Tap, Btn, Card, Badge, Field, Stepper, ui, AppIcon, Radio } from '../../../components';
+import { Tap, Btn, Card, Badge, Field, Stepper, ui, AppIcon, Radio, AttachmentImage } from '../../../components';
 import { pickImage, pickCamera } from '../../../utils/media';
 import { computeQuoteRangeTotals, formatRangeVND } from '../../../utils/externalPartsPricing';
 import { toVietnamese } from '../../../utils/viText';
@@ -353,7 +353,12 @@ export function QuoteEditor({ o, draft, cats, matsCount, onOpenMaterials, onCanc
                         key={ph.id}
                         style={{ width: 72, height: 72, borderRadius: R.md, overflow: 'hidden', borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }}
                       >
-                        <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                        <AttachmentImage
+                          uri={ph.uri}
+                          attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                          style={{ width: '100%', height: '100%' }}
+                          compact
+                        />
                         <Tap
                           onPress={() => handleRemoveOowPhoto(ph.id)}
                           hitSlop={6}

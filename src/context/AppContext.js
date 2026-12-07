@@ -38,6 +38,14 @@ import {
   pickStepPhotoAllocation,
   formatProcedureIncompleteAlert,
 } from "../utils/procedureHelpers";
+import {
+  applyRefreshedUrlsToOrders,
+  createAttachmentUrlRefresher,
+  extractAttachmentList,
+  getAttachmentUrlRefresher,
+  hasExpiredAttachmentUrl,
+  setAttachmentUrlRefresher,
+} from "../utils/attachmentImage";
 export { getBlockingProcedureSteps };
 import {
   LOCATION_PING_MS,
@@ -1252,6 +1260,23 @@ export function AppProvider({ children }) {
       }
       return next;
     });
+  // Đồng bộ URL ảnh đính kèm hết hạn (15 phút trên VPS): gom nhiều ảnh cùng đơn/việc vào 1 lượt gọi API.
+  useEffect(() => {
+    const refresher = createAttachmentUrlRefresher({
+      listRequestPhotos: (reqId) => hrmssApi.listRequestPhotos(reqId),
+      listJobPhotos: (jobId) => hrmssApi.listJobPhotos(jobId),
+      getPhoto: (attId) => hrmssApi.getPhoto(attId),
+      onUrlsRefreshed: (urlMap) => {
+        setS((prev) => {
+          const nextOrders = applyRefreshedUrlsToOrders(prev.orders, urlMap);
+          return nextOrders === prev.orders ? prev : { ...prev, orders: nextOrders };
+        });
+      },
+    });
+    setAttachmentUrlRefresher(refresher);
+    return () => refresher.clear();
+  }, []);
+
   // Lưu trạng thái theo từng tab trên Web (sessionStorage) để mở 2 tab (1 tab Khách + 1 tab Thợ) không ghi đè mất đơn của nhau.
   const storageHydratedRef = useRef(IS_WEB_STORAGE);
   const lastWritten = useRef("");
@@ -2185,10 +2210,16 @@ export function AppProvider({ children }) {
               if (bills[i]?.ok && bills[i].data?.bill) r.bill = bills[i].data;
             });
             // Ảnh minh chứng & triệu chứng trên đơn (kể cả đơn mới tạo / đang xử lý / chờ thanh toán): GET /uploads?request_id=
+            // Nếu đơn đã cache nhưng có link ảnh ký 15 phút đã hết hạn -> buộc tải lại để lấy URL mới.
             const needPhotos = prioritySorted
               .filter((r) => {
                 const st = String(r.request_status || "").toUpperCase();
-                return r.request_id && !st.startsWith("CANCEL") && loadDeep(r) && (!cached(r) || !r._evidence || !r._evidenceFetched);
+                return (
+                  r.request_id &&
+                  !st.startsWith("CANCEL") &&
+                  loadDeep(r) &&
+                  (!cached(r) || !r._evidence || !r._evidenceFetched || hasExpiredAttachmentUrl(r._evidence))
+                );
               })
               .slice(0, 25);
             const photoLists = await Promise.all(
@@ -2198,11 +2229,7 @@ export function AppProvider({ children }) {
             );
             needPhotos.forEach((r, i) => {
               const res = photoLists[i];
-              const rows = res?.ok
-                ? res.data?.items ||
-                  res.data?.attachments ||
-                  (Array.isArray(res.data) ? res.data : [])
-                : null;
+              const rows = res?.ok ? extractAttachmentList(res) : null;
               const combined = [
                 ...(Array.isArray(rows) ? rows : []),
                 ...(Array.isArray(r._detailAttachments) ? r._detailAttachments : []),
@@ -2218,6 +2245,7 @@ export function AppProvider({ children }) {
                   seen.add(key);
                   mergedRows.push(row);
                 });
+                getAttachmentUrlRefresher().rememberAttachments(mergedRows);
                 r._evidence = mergedRows.map(mapBackendPhotoToEvidence);
               }
               if (res?.ok) r._evidenceFetched = true;
@@ -2562,6 +2590,7 @@ export function AppProvider({ children }) {
                   seen.add(key);
                   mergedRows.push(r);
                 });
+              getAttachmentUrlRefresher().rememberAttachments(mergedRows);
               evidenceByJob.set(id, mergedRows.map(mapBackendPhotoToEvidence));
             }
           });
@@ -3292,20 +3321,25 @@ export function AppProvider({ children }) {
         if (trackRes.data.location) rawReq.location = trackRes.data.location;
       }
       if (photoRes?.ok) {
-        const list = photoRes.data?.attachments || photoRes.data?.photos || [];
-        if (Array.isArray(list) && list.length) {
-          const existingAtts = Array.isArray(rawReq.attachments) ? rawReq.attachments : [];
-          const seen = new Set(existingAtts.map((a) => String(a?.attachment_id ?? a?.image_url ?? "")));
-          rawReq.attachments = [
-            ...existingAtts,
-            ...list.filter((a) => {
-              const k = String(a?.attachment_id ?? a?.image_url ?? "");
-              if (!k || seen.has(k)) return false;
-              seen.add(k);
-              return true;
-            }),
-          ];
-        }
+        const list = extractAttachmentList(photoRes);
+        const combined = [
+          ...list,
+          ...(Array.isArray(rawReq._detailAttachments) ? rawReq._detailAttachments : []),
+          ...(Array.isArray(rawReq._procedureAttachments) ? rawReq._procedureAttachments : []),
+          ...(Array.isArray(rawReq.attachments) ? rawReq.attachments : []),
+        ].filter(Boolean);
+        const seen = new Set();
+        const mergedRows = [];
+        combined.forEach((a) => {
+          const k = a?.attachment_id != null ? `id:${a.attachment_id}` : `uri:${a?.image_url || a?.file_url || a?.url || a?.uri || ""}`;
+          if (!k || k === "uri:" || seen.has(k)) return;
+          seen.add(k);
+          mergedRows.push(a);
+        });
+        getAttachmentUrlRefresher().rememberAttachments(mergedRows);
+        rawReq.attachments = mergedRows;
+        rawReq._evidence = mergedRows.map(mapBackendPhotoToEvidence);
+        rawReq._evidenceFetched = true;
       }
       const mapped = mapBackendCustomerRequestToOrder(rawReq, existing.customerPhone || acc.phone || "");
       if (!mapped) return false;
@@ -3335,24 +3369,40 @@ export function AppProvider({ children }) {
         await syncFromBackend(null, true, { ordersOnly: true });
         return true;
       }
-      const [detRes, billRes, photoRes] = await Promise.all([
+      const [detRes, billRes, photoRes, reqPhotoRes] = await Promise.all([
         hrmssApi.getTechnicianJobDetail(aid).catch(() => null),
         includeBill ? hrmssApi.getTechnicianJobBill(aid).catch(() => null) : Promise.resolve(null),
         hrmssApi.listJobPhotos(aid).catch(() => null),
+        hrmssApi.listRequestPhotos(requestId).catch(() => null),
       ]);
       if (detRes && !detRes.ok && (Number(detRes.status) === 404 || JOB_GONE_CODES.has(detRes.code))) {
         await syncFromBackend(null, true, { ordersOnly: true });
         return true;
       }
-      if (!detRes?.ok && !billRes?.ok) return false;
+      if (!detRes?.ok && !billRes?.ok && !photoRes?.ok && !reqPhotoRes?.ok) return false;
       const jobPayload = detRes?.ok ? (detRes.data?.job || detRes.data) : null;
       const billData = billRes?.ok && billRes.data?.bill ? billRes.data : null;
-      const techPhotos = photoRes?.ok ? (photoRes.data?.attachments || photoRes.data?.photos || []) : null;
+      const jobRows = extractAttachmentList(photoRes);
+      const reqRows = extractAttachmentList(reqPhotoRes);
+      const photosFetched = Boolean(photoRes?.ok || reqPhotoRes?.ok);
+      let mergedEvidence = null;
+      if (photosFetched) {
+        const seen = new Set();
+        const mergedRows = [];
+        [...jobRows, ...reqRows].filter(Boolean).forEach((r) => {
+          const k = r.attachment_id != null ? `id:${r.attachment_id}` : `uri:${r.image_url || r.file_url || r.url || ""}`;
+          if (!k || k === "uri:" || seen.has(k)) return;
+          seen.add(k);
+          mergedRows.push(r);
+        });
+        getAttachmentUrlRefresher().rememberAttachments(mergedRows);
+        mergedEvidence = mergedRows.map(mapBackendPhotoToEvidence);
+      }
       if (jobPayload) {
         const enrichedJob = {
           ...jobPayload,
           ...(billData ? { bill: billData } : {}),
-          ...(Array.isArray(techPhotos) && techPhotos.length ? { photos: techPhotos } : {}),
+          ...(photosFetched ? { _evidence: mergedEvidence, _evidenceFetched: true } : {}),
         };
         const mapped = mapBackendTechJobToOrder(enrichedJob, stateRef.current?.techProfile);
         if (!mapped) return false;
@@ -3444,6 +3494,7 @@ export function AppProvider({ children }) {
     lastProfileSyncAtRef.current = 0;
     lastSingleOrderFetchRef.current.clear();
     procLoadingRef.current.clear();
+    getAttachmentUrlRefresher().clear();
   };
   const saveDiagnosisOnce = async (
     o,

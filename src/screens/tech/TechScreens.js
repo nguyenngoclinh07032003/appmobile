@@ -36,7 +36,7 @@ import { toVnParts, vnDateKey } from '../../utils/vnTime';
 import { toVietnamese } from '../../utils/viText';
 import {
   Tap, Btn, IconBtn, IconBox, Card, TopBar, PageHead, Segmented, Chip, Badge, Stars, Field, Sheet, Radio, Checkbox,
-  EmptyState, Media, ListRow, HScroll, ui, AppIcon, resolveSemanticTone,
+  EmptyState, Media, ListRow, HScroll, ui, AppIcon, AttachmentImage, AttachmentScopeProvider, resolveSemanticTone,
 } from '../../components';
 import { NotFoundView } from '../shared/actionHelpers';
 import { pickImage, pickCamera } from '../../utils/media';
@@ -1156,9 +1156,20 @@ function ReceiptCard({ o, editable, onPreviewPhoto }) {
               <Tap
                 style={{ width: 44, height: 44, borderRadius: 10, overflow: 'hidden', backgroundColor: C.surface }}
                 scaleTo={0.96}
-                onPress={() => onPreviewPhoto?.({ uri: receiptUri, title: `Biên lai · ${p.name}` })}
+                onPress={() =>
+                  onPreviewPhoto?.({
+                    uri: receiptUri,
+                    attachmentId: p.receiptId ?? null,
+                    title: `Biên lai · ${p.name}`,
+                  })
+                }
               >
-                <Image source={{ uri: receiptUri }} style={{ width: '100%', height: '100%' }} />
+                <AttachmentImage
+                  uri={receiptUri}
+                  attachmentId={p.receiptId ?? null}
+                  style={{ width: '100%', height: '100%' }}
+                  compact
+                />
               </Tap>
             ) : (
               <View style={{ width: 44, height: 44, borderRadius: 10, backgroundColor: p.receiptId ? C.greenSoft : C.goldSoft, alignItems: 'center', justifyContent: 'center' }}>
@@ -1349,10 +1360,21 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
                     <Tap
                       key={ph.id || `stph_${st.step_id}_${idx}`}
                       disabled={!onPreviewPhoto}
-                      onPress={() => onPreviewPhoto?.({ uri: ph.uri, title: `Ảnh bước ${st.step_no}: ${st.title}` })}
+                      onPress={() =>
+                        onPreviewPhoto?.({
+                          uri: ph.uri,
+                          attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                          title: `Ảnh bước ${st.step_no}: ${st.title}`,
+                        })
+                      }
                       style={{ width: 54, height: 54, borderRadius: R.sm, overflow: 'hidden', borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }}
                     >
-                      <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                      <AttachmentImage
+                        uri={ph.uri}
+                        attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                        style={{ width: '100%', height: '100%' }}
+                        compact
+                      />
                     </Tap>
                   ))}
                 </View>
@@ -1780,6 +1802,7 @@ export function TechJobScreen({ params }) {
   );
 
   return (
+    <AttachmentScopeProvider requestId={o.dbRequestId} jobId={o.dbAssignmentId}>
     <View style={{ flex: 1 }}>
       <TopBar title={o.kind === 'warranty' ? 'Việc bảo hành' : o.kind === 'followup' ? 'Lịch hẹn tái khám' : 'Chi tiết công việc'} sub={o.code} />
       <ScrollView
@@ -2285,9 +2308,20 @@ export function TechJobScreen({ params }) {
                                 <Tap
                                   style={{ marginLeft: 19, marginTop: 4, marginBottom: 4, flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' }}
                                   scaleTo={0.97}
-                                  onPress={() => setPreviewTechPhoto({ uri: receiptEv.uri, title: `Hoá đơn mua ngoài · ${l.name}` })}
+                                  onPress={() =>
+                                    setPreviewTechPhoto({
+                                      uri: receiptEv.uri,
+                                      attachmentId: receiptEv.dbAttachmentId ?? receiptEv.attachment_id ?? null,
+                                      title: `Hoá đơn mua ngoài · ${l.name}`,
+                                    })
+                                  }
                                 >
-                                  <Image source={{ uri: receiptEv.uri }} style={{ width: 48, height: 48, borderRadius: 8, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }} />
+                                  <AttachmentImage
+                                    uri={receiptEv.uri}
+                                    attachmentId={receiptEv.dbAttachmentId ?? receiptEv.attachment_id ?? null}
+                                    style={{ width: 48, height: 48, borderRadius: 8, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }}
+                                    compact
+                                  />
                                   <Text style={[ui.meta, { fontSize: 11, color: C.primary }]}>Hoá đơn đính kèm · Chạm để xem</Text>
                                 </Tap>
                               ) : null}
@@ -2305,9 +2339,20 @@ export function TechJobScreen({ params }) {
                                   key={rEv.id || `tech_unmatched_rcpt_${rIdx}`}
                                   style={{ alignItems: 'flex-start' }}
                                   scaleTo={0.97}
-                                  onPress={() => setPreviewTechPhoto({ uri: rEv.uri, title: rEv.note || 'Hoá đơn / biên lai đính kèm' })}
+                                  onPress={() =>
+                                    setPreviewTechPhoto({
+                                      uri: rEv.uri,
+                                      attachmentId: rEv.dbAttachmentId ?? rEv.attachment_id ?? null,
+                                      title: rEv.note || 'Hoá đơn / biên lai đính kèm',
+                                    })
+                                  }
                                 >
-                                  <Image source={{ uri: rEv.uri }} style={{ width: 54, height: 54, borderRadius: 8, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }} />
+                                  <AttachmentImage
+                                    uri={rEv.uri}
+                                    attachmentId={rEv.dbAttachmentId ?? rEv.attachment_id ?? null}
+                                    style={{ width: 54, height: 54, borderRadius: 8, borderWidth: 1, borderColor: C.line, backgroundColor: C.surface }}
+                                    compact
+                                  />
                                 </Tap>
                               ))}
                             </View>
@@ -2501,10 +2546,21 @@ export function TechJobScreen({ params }) {
                       <Tap
                         key={ph.id || `tech_done_ph_${idx}`}
                         style={{ width: 76, height: 76, borderRadius: R.md, overflow: 'hidden', borderWidth: 1.5, borderColor: C.greenBorder, backgroundColor: C.card }}
-                        onPress={() => setPreviewTechPhoto({ uri: ph.uri, title: ph.note || 'Hình ảnh hoàn thành công việc' })}
+                        onPress={() =>
+                          setPreviewTechPhoto({
+                            uri: ph.uri,
+                            attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                            title: ph.note || 'Hình ảnh hoàn thành công việc',
+                          })
+                        }
                         scaleTo={0.97}
                       >
-                        <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                        <AttachmentImage
+                          uri={ph.uri}
+                          attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                          style={{ width: '100%', height: '100%' }}
+                          compact
+                        />
                       </Tap>
                     ))}
                   </View>
@@ -2583,7 +2639,13 @@ export function TechJobScreen({ params }) {
                   {mw.statusReason ? <Text style={[ui.meta, { marginTop: 2, color: C.redInk }]}>Lý do: {mw.statusReason}</Text> : null}
                   {receiptUri ? (
                     <Tap
-                      onPress={() => setPreviewTechPhoto({ uri: receiptUri, title: `Hoá đơn linh kiện · ${mw.itemName}` })}
+                      onPress={() =>
+                        setPreviewTechPhoto({
+                          uri: receiptUri,
+                          attachmentId: mw.receiptAttachmentId ?? matchedLine?.receiptId ?? null,
+                          title: `Hoá đơn linh kiện · ${mw.itemName}`,
+                        })
+                      }
                       style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, alignSelf: 'flex-start' }}
                     >
                       <AppIcon name="receipt-text" size={13} color={C.primary} strokeWidth={2.2} />
@@ -2683,10 +2745,21 @@ export function TechJobScreen({ params }) {
                     <Tap
                       key={ev.id || `oow_ev_${idx}`}
                       style={tx.thumb}
-                      onPress={() => setPreviewTechPhoto({ uri: ev.uri, title: ev.note || 'Ảnh minh chứng ngoài bảo hành' })}
+                      onPress={() =>
+                        setPreviewTechPhoto({
+                          uri: ev.uri,
+                          attachmentId: ev.dbAttachmentId ?? ev.attachment_id ?? null,
+                          title: ev.note || 'Ảnh minh chứng ngoài bảo hành',
+                        })
+                      }
                       scaleTo={0.97}
                     >
-                      <Image source={{ uri: ev.uri }} style={{ width: '100%', height: '100%' }} />
+                      <AttachmentImage
+                        uri={ev.uri}
+                        attachmentId={ev.dbAttachmentId ?? ev.attachment_id ?? null}
+                        style={{ width: '100%', height: '100%' }}
+                        compact
+                      />
                     </Tap>
                   ))}
                 </View>
@@ -2701,10 +2774,26 @@ export function TechJobScreen({ params }) {
                   <Tap
                     key={att.id}
                     style={tx.thumb}
-                    onPress={() => att.uri && setPreviewTechPhoto({ uri: att.uri, title: att.note || 'Hình ảnh triệu chứng ban đầu' })}
+                    onPress={() =>
+                      att.uri &&
+                      setPreviewTechPhoto({
+                        uri: att.uri,
+                        attachmentId: att.dbAttachmentId ?? att.attachment_id ?? null,
+                        title: att.note || 'Hình ảnh triệu chứng ban đầu',
+                      })
+                    }
                     scaleTo={0.97}
                   >
-                    {att.uri ? <Image source={{ uri: att.uri }} style={{ width: '100%', height: '100%' }} /> : <AppIcon name="image" size={22} color={C.muted} />}
+                    {att.uri ? (
+                      <AttachmentImage
+                        uri={att.uri}
+                        attachmentId={att.dbAttachmentId ?? att.attachment_id ?? null}
+                        style={{ width: '100%', height: '100%' }}
+                        compact
+                      />
+                    ) : (
+                      <AppIcon name="image" size={22} color={C.muted} />
+                    )}
                   </Tap>
                 ))}
               </View>
@@ -3398,9 +3487,15 @@ export function TechJobScreen({ params }) {
         title={previewTechPhoto?.title || 'Hình ảnh công việc'}
       >
         {previewTechPhoto?.uri ? (
-          <Image source={{ uri: previewTechPhoto.uri }} style={{ width: '100%', height: 280, borderRadius: R.md, backgroundColor: C.surface }} resizeMode="contain" />
+          <AttachmentImage
+            uri={previewTechPhoto.uri}
+            attachmentId={previewTechPhoto.attachmentId ?? null}
+            style={{ width: '100%', height: 280, borderRadius: R.md, backgroundColor: C.surface }}
+            resizeMode="contain"
+          />
         ) : null}
       </Sheet>
     </View>
+    </AttachmentScopeProvider>
   );
 }

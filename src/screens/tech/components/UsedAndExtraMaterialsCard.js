@@ -5,7 +5,7 @@ import { View, Text, Image, StyleSheet } from 'react-native';
 import { C, R } from '../../../theme';
 import { MATERIALS, formatVND, formatNumberInput } from '../../../constants/data';
 import { useApp, bookedValue, tierPartDiscountAmount, lateDiscountAmount, getPendingExternalEstimates } from '../../../context';
-import { Badge, Btn, Card, Field, HScroll, Stepper, Tap, AppIcon, ui } from '../../../components';
+import { Badge, Btn, Card, Field, HScroll, Stepper, Tap, AppIcon, ui, AttachmentImage } from '../../../components';
 import { pickCamera, pickImage } from '../../../utils/media';
 import { formatRangeVND, normalizeExternalPartName, matchReceiptsToQuoteLines } from '../../../utils/externalPartsPricing';
 import { toVietnamese } from '../../../utils/viText';
@@ -554,9 +554,20 @@ export function UsedAndExtraMaterialsCard({
                   {imgUri ? (
                     <Tap
                       style={{ marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }}
-                      onPress={() => onPreviewPhoto?.({ uri: imgUri, title: `Hoá đơn vật tư · ${f.name}` })}
+                      onPress={() =>
+                        onPreviewPhoto?.({
+                          uri: imgUri,
+                          attachmentId: f.receiptId ?? rEv?.dbAttachmentId ?? null,
+                          title: `Hoá đơn vật tư · ${f.name}`,
+                        })
+                      }
                     >
-                      <Image source={{ uri: imgUri }} style={st.receiptThumb} />
+                      <AttachmentImage
+                        uri={imgUri}
+                        attachmentId={f.receiptId ?? rEv?.dbAttachmentId ?? null}
+                        style={st.receiptThumb}
+                        compact
+                      />
                       <Text style={[ui.meta, { fontSize: 11, color: C.primary, fontWeight: '700' }]}>Xem hoá đơn đính kèm</Text>
                     </Tap>
                   ) : null}
@@ -669,8 +680,21 @@ export function UsedAndExtraMaterialsCard({
                   <View style={[st.receiptRow, { marginTop: 0 }]}>
                     {previewUri ? (
                       <View style={{ position: 'relative' }}>
-                        <Tap onPress={() => onPreviewPhoto?.({ uri: previewUri, title: `Hoá đơn vật tư · ${p.name}` })}>
-                          <Image source={{ uri: previewUri }} style={st.receiptThumb} />
+                        <Tap
+                          onPress={() =>
+                            onPreviewPhoto?.({
+                              uri: previewUri,
+                              attachmentId: p.receiptId ?? null,
+                              title: `Hoá đơn vật tư · ${p.name}`,
+                            })
+                          }
+                        >
+                          <AttachmentImage
+                            uri={previewUri}
+                            attachmentId={p.receiptId ?? null}
+                            style={st.receiptThumb}
+                            compact
+                          />
                         </Tap>
                         {p.receiptUri ? (
                           <Tap

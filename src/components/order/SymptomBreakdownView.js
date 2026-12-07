@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { C, R } from '../../theme';
-import { AppIcon, Sheet, Tap } from '../common';
+import { AppIcon, AttachmentImage, Sheet, Tap } from '../common';
 import {
   parseSymptomPhotoMeta,
   parseSymptomsField,
@@ -124,13 +124,19 @@ export function SymptomBreakdownView({
                     onPress={() =>
                       setPreviewPhoto({
                         uri: ph.uri,
+                        attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
                         title: ph.note || (ph.isCustomerInitial ? 'Hình ảnh triệu chứng ban đầu (Khách gửi)' : 'Hình ảnh triệu chứng ban đầu'),
                       })
                     }
                     style={st.thumb}
                     scaleTo={0.97}
                   >
-                    <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                    <AttachmentImage
+                      uri={ph.uri}
+                      attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                      style={{ width: '100%', height: '100%' }}
+                      compact
+                    />
                   </Tap>
                   <Text style={st.initialCap} numberOfLines={1}>{caption}</Text>
                 </View>
@@ -160,7 +166,12 @@ export function SymptomBreakdownView({
                   <Text style={st.title} numberOfLines={2}>{item.title}</Text>
                   <View style={st.headRight}>
                     {!isOpen && item.photoUri ? (
-                      <Image source={{ uri: item.photoUri }} style={st.miniThumb} />
+                      <AttachmentImage
+                        uri={item.photoUri}
+                        attachmentId={item.photos?.[item.photos.length - 1]?.dbAttachmentId ?? null}
+                        style={st.miniThumb}
+                        compact
+                      />
                     ) : item.photoUri ? (
                       <View style={st.photoDot}>
                         <AppIcon name="camera" size={12} color={C.green} strokeWidth={2.4} />
@@ -182,12 +193,24 @@ export function SymptomBreakdownView({
                         {item.photos.map((ph, idx) => (
                           <Tap
                             key={ph.id || `${item.id}_ph_${idx}`}
-                            onPress={() => ph.uri && setPreviewPhoto({ uri: ph.uri, title: item.title })}
+                            onPress={() =>
+                              ph.uri &&
+                              setPreviewPhoto({
+                                uri: ph.uri,
+                                attachmentId: ph.dbAttachmentId ?? ph.attachment_id ?? null,
+                                title: item.title,
+                              })
+                            }
                             style={st.thumb}
                             scaleTo={0.97}
                           >
                             {ph.uri ? (
-                              <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                              <AttachmentImage
+                                uri={ph.uri}
+                                attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                                style={{ width: '100%', height: '100%' }}
+                                compact
+                              />
                             ) : (
                               <AppIcon name="camera" size={20} color={C.muted} />
                             )}
@@ -240,7 +263,12 @@ export function SymptomBreakdownView({
         title={previewPhoto?.title || 'Hình ảnh triệu chứng'}
       >
         {previewPhoto?.uri ? (
-          <Image source={{ uri: previewPhoto.uri }} style={st.previewImg} resizeMode="contain" />
+          <AttachmentImage
+            uri={previewPhoto.uri}
+            attachmentId={previewPhoto.attachmentId ?? null}
+            style={st.previewImg}
+            resizeMode="contain"
+          />
         ) : null}
       </Sheet>
     </View>

@@ -7,7 +7,7 @@ import { View, Text, Image } from 'react-native';
 import { C, R } from '../../../theme';
 import { formatVND, SAFETY_CHECKLIST_ITEMS } from '../../../constants/data';
 import { useApp, orderTotal, amountRemaining, cashToCollect, isQRPayment, bookedValue, billExtraAmount, tierPartDiscountAmount, lateDiscountAmount, isPaid, getPendingExternalEstimates } from '../../../context';
-import { Btn, Field, Sheet, Checkbox, Tap, Badge, ui, AppIcon } from '../../../components';
+import { Btn, Field, Sheet, Checkbox, Tap, Badge, ui, AppIcon, AttachmentImage } from '../../../components';
 import { pickCamera, pickImage } from '../../../utils/media';
 import { getCompletionAfterPhotos } from '../../../utils/procedureHelpers';
 import { toVietnamese } from '../../../utils/viText';
@@ -282,7 +282,12 @@ export function CompleteSheet({ o, visible, onClose, initialSummary = '', eviden
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
             {serverAfterPhotos.map((ph) => (
               <View key={ph.id} style={tx.thumb}>
-                <Image source={{ uri: ph.uri }} style={{ width: '100%', height: '100%' }} />
+                <AttachmentImage
+                  uri={ph.uri}
+                  attachmentId={ph.dbAttachmentId ?? ph.attachment_id ?? null}
+                  style={{ width: '100%', height: '100%' }}
+                  compact
+                />
                 <Tap style={tx.thumbX} disabled={uploadingPhoto} onPress={() => handleRemoveServerPhoto(ph)} hitSlop={6}>
                   <AppIcon name="x" size={11} color="#fff" strokeWidth={3} />
                 </Tap>
