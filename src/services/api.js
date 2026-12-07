@@ -883,6 +883,13 @@ export const hrmssApi = {
       body: { latitude: Number(latitude), longitude: Number(longitude), ...(location_accuracy != null ? { location_accuracy: Number(location_accuracy) } : {}) },
     });
   },
+  // Lỗi GPS: thợ gửi yêu cầu nhờ khách xác nhận đã đến nơi (body rỗng).
+  async requestTechnicianArrivalConfirmation(assignmentId) {
+    return apiRequest(`/technician/jobs/${encodeURIComponent(assignmentId)}/arrival-confirmation`, {
+      method: 'POST',
+      body: {},
+    });
+  },
   async releaseTechnicianJob(id, reason) {
     return apiRequest(`/technician/jobs/${encodeURIComponent(id)}/release`, { method: 'POST', body: { reason } });
   },
@@ -1019,6 +1026,13 @@ export const hrmssApi = {
   // 14. Theo dõi thợ của đơn (khách): tên, SĐT, điểm đánh giá của thợ được giao.
   async getRequestTracking(id) {
     return apiRequest(`/customer/requests/${encodeURIComponent(id)}/tracking`);
+  },
+  // Khách xác nhận thợ đã đến nơi khi thiết bị thợ lỗi GPS (body rỗng, giữ nguyên kiểu ID).
+  async confirmCustomerTechnicianArrival(requestId, assignmentId) {
+    return apiRequest(
+      `/customer/requests/${encodeURIComponent(requestId)}/arrival-confirmation/${encodeURIComponent(assignmentId)}`,
+      { method: 'PATCH', body: {} },
+    );
   },
 
   // 15. Hồ sơ & đánh giá của thợ

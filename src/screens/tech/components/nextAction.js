@@ -3,7 +3,7 @@
 import { useCallback } from 'react';
 import { Platform } from 'react-native';
 import { useApp, isQRPayment, isPaid, getPendingExternalEstimates, isSupportAssignment, isSupportWaitingForLead } from '../../../context';
-import { distanceKm, getCheckInLocation } from '../../../utils/geo';
+import { distanceKm, getLocationDetailed, describeLocationFailure } from '../../../utils/geo';
 import { useBusyRunner } from './useBusyRunner';
 
 // Báo giá trước khi xuất phát đã gửi nhưng khách chưa duyệt (và chưa yêu cầu báo giá lại / từ chối) -> chưa được đi.
@@ -31,24 +31,38 @@ const destLocOf = (o) => {
   };
 };
 
-// Lấy GPS thật rồi check-in. Không tự giả tọa độ im lặng; trên web mới hỏi dùng địa chỉ khách.
-export async function checkInWithGps(o, a, u) {
+// Lấy GPS thật rồi check-in. Khi thiết bị không lấy được GPS (tắt GPS, mất quyền, hết giờ), gọi onGpsFailure để mở nút "Báo khách đã đến nơi".
+export async function checkInWithGps(o, a, u, { onGpsFailure } = {}) {
   let loc = null;
+  let reason = null;
   try {
-    loc = await Promise.resolve(getCheckInLocation({ timeoutMs: 9000 }));
+    const detailed = await Promise.resolve(getLocationDetailed({ timeoutMs: 9000 }));
+    loc = detailed?.loc || null;
+    reason = detailed?.reason || null;
   } catch (_e) {
     loc = null;
+    reason = 'UNAVAILABLE';
   }
   const dest = destLocOf(o);
 
   if (!loc || loc.lat == null || loc.lng == null) {
+    const detailMsg = describeLocationFailure(reason);
+    if (typeof onGpsFailure === 'function') {
+      onGpsFailure({ reason: reason || 'UNAVAILABLE', message: detailMsg });
+      u.alert(
+        'Không lấy được vị trí GPS',
+        `${detailMsg}\n\nNếu bạn đã có mặt tại nhà khách, bấm «Báo khách đã đến nơi» để khách xác nhận trên ứng dụng.`,
+        '📍',
+      );
+      return false;
+    }
     if (Platform.OS === 'web' && dest) {
       u.toast('Trình duyệt không có định vị · dùng địa chỉ khách để xác nhận đến nơi', '📍');
       return Promise.resolve(a.arrive(o.code, dest));
     }
     u.alert(
       'Không thể lấy vị trí định vị',
-      'Bật định vị chính xác cao (hoặc bước ra gần cửa sổ/cửa chính) rồi thử lại khi đã đến gần nhà khách.',
+      `${detailMsg} Bạn có thể mở chi tiết việc để dùng nút «Báo khách đã đến nơi».`,
       '📍',
     );
     return false;
@@ -67,11 +81,11 @@ export async function checkInWithGps(o, a, u) {
 }
 
 /**
- * useNextAction({ inDetail }) -> (order) => action | null
+ * useNextAction({ inDetail, onGpsFailure }) -> (order) => action | null
  * action: { label, icon, variant?, disabled?, busy?, run }
  * inDetail: đang ở màn chi tiết của chính việc đó (không điều hướng lại vào chính nó).
  */
-export function useNextAction({ inDetail = false } = {}) {
+export function useNextAction({ inDetail = false, onGpsFailure } = {}) {
   const { a, nav, ui: u } = useApp();
   const { run, isBusy } = useBusyRunner();
 
@@ -123,11 +137,11 @@ export function useNextAction({ inDetail = false } = {}) {
         const key = `arrive:${o.code}`;
         const busy = isBusy(key);
         return {
-          label: busy ? 'Đang lấy vị trí…' : (inDetail ? 'Đã đến nơi (xác nhận vị trí)' : 'Xác nhận đến nơi'),
+          label: busy ? 'Đang lấy vị trí…' : 'Đã đến nhà khách',
           icon: 'map-pin',
           busy,
           disabled: busy,
-          run: () => run(key, () => checkInWithGps(o, a, u)),
+          run: () => run(key, () => checkInWithGps(o, a, u, { onGpsFailure })),
         };
       }
       case 'diagnosing': {
@@ -180,5 +194,5 @@ export function useNextAction({ inDetail = false } = {}) {
       }
       default: return null;
     }
-  }, [a, nav, u, run, isBusy, inDetail]);
+  }, [a, nav, u, run, isBusy, inDetail, onGpsFailure]);
 }

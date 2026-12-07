@@ -1058,6 +1058,19 @@ export const mapBackendCustomerRequestToOrder = (req, customerPhoneFallback = ''
           })),
         }
       : {}),
+    // Yêu cầu xác nhận thợ đến nơi khi lỗi GPS (từ GET /customer/requests/:id/tracking). Giữ nguyên kiểu ID.
+    ...(Array.isArray(req.arrival_confirmation_requests)
+      ? {
+          arrivalConfirmationRequests: req.arrival_confirmation_requests
+            .filter((item) => item && item.assignment_id != null)
+            .map((item) => ({
+              assignmentId: item.assignment_id,
+              technicianId: item.technician_id ?? null,
+              requestedAt: dateMs(item.requested_at),
+              requestedAtIso: item.requested_at || null,
+            })),
+        }
+      : {}),
     materialWarranties: extractMaterialWarrantiesFromQuotations(req.quotations || []),
     procedure: req.procedure || latestVisit?.procedure || null,
     repairNotes: mapCustomerRepairNotes(progressList, req.request_id, createdAt),
@@ -1348,13 +1361,19 @@ export const mapBackendTechJobToOrder = (job, techProfile = TECH_ME) => {
     travelStartedAt: dateMs(job.travel_started_at),
     ...(() => {
       const ownArrivedIso = assignRole === 'SUPPORT' ? job.arrived_at : (job.arrived_at || visit.actual_start);
+      const arrivedAtMs = dateMs(ownArrivedIso);
+      const arrivalMethod = job.arrival_method || null;
+      const arrivalConfirmationRequestedAt = arrivedAtMs ? null : dateMs(job.arrival_confirmation_requested_at);
       return {
-        arrivedAt: dateMs(ownArrivedIso),
+        arrivedAt: arrivedAtMs,
+        arrivalConfirmationRequestedAt,
+        arrivalMethod,
         checkIn: (job.check_in || ownArrivedIso)
           ? {
               lat: job.check_in?.latitude ?? null,
               lng: job.check_in?.longitude ?? null,
-              at: dateMs(ownArrivedIso),
+              at: arrivedAtMs,
+              ...(arrivalMethod ? { method: arrivalMethod } : {}),
             }
           : null,
       };
@@ -1762,7 +1781,7 @@ export const mergeBackendOrdersWithLocal = (localOrders = [], remoteOrders = [])
         }
         return true;
       })();
-      const keepOnway = sameTech && lo.status === 'onway' && ro.status === 'confirmed' && !(ro.assignmentRole === 'SUPPORT' && ro.arrivedAt);
+      const keepOnway = sameTech && lo.status === 'onway' && ro.status === 'confirmed' && !ro.arrivedAt;
       const keepRepairing = sameTech && lo.status === 'repairing' && ro.status === 'diagnosing'
         && (!ro.quote?.revisionRequested || Boolean(lo.noQuoteConfirmedAt && lo.noQuoteConfirmedAt > (ro.quote?.at || 0)));
       // Thợ đang sửa lại báo giá (reopenQuote): giữ form mở tới khi server có báo giá mới hoặc khách duyệt báo giá đang sửa.
@@ -1845,6 +1864,15 @@ export const mergeBackendOrdersWithLocal = (localOrders = [], remoteOrders = [])
         supportTechnicians: Array.isArray(ro.supportTechnicians)
           ? ro.supportTechnicians
           : (ro.status === 'pending' && !ro.tech ? [] : (lo.supportTechnicians || [])),
+        arrivalConfirmationRequests: Array.isArray(ro.arrivalConfirmationRequests)
+          ? ro.arrivalConfirmationRequests
+          : (['done', 'cancelled', 'pending'].includes(ro.status) ? [] : (lo.arrivalConfirmationRequests || [])),
+        arrivalConfirmationRequestedAt: (ro.arrivedAt || ['done', 'cancelled'].includes(ro.status))
+          ? null
+          : (ro.arrivalConfirmationRequestedAt !== undefined
+              ? ro.arrivalConfirmationRequestedAt
+              : (lo.arrivalConfirmationRequestedAt ?? null)),
+        arrivalMethod: ro.arrivalMethod ?? lo.arrivalMethod ?? null,
         materialWarranties: Array.isArray(ro.materialWarranties) && ro.materialWarranties.length
           ? ro.materialWarranties
           : (lo.materialWarranties || []),
@@ -2029,6 +2057,21 @@ export const mapPointHistory = (h, orders = []) => {
     requestId,
     orderCode: order?.code || fromTitle,
   };
+};
+
+// Ghép technician_id từ arrival_confirmation_requests với thợ chính / đội thợ phụ để hiện đúng tên thợ.
+export const resolveArrivalConfirmationTechnician = (item, order) => {
+  const tid = item?.technicianId ?? item?.technician_id ?? null;
+  if (tid != null && order?.tech?.code && String(order.tech.code) === String(tid)) {
+    return { name: order.tech.name || 'Kỹ thuật viên chính', isSupport: false };
+  }
+  const support = tid != null && Array.isArray(order?.supportTechnicians)
+    ? order.supportTechnicians.find((st) => st?.technicianId != null && String(st.technicianId) === String(tid))
+    : null;
+  if (support) {
+    return { name: support.name || 'Thợ phụ hỗ trợ', isSupport: true };
+  }
+  return { name: order?.tech?.name || 'Kỹ thuật viên', isSupport: false };
 };
 
 export { resolveDbMaterialId };

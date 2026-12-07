@@ -2176,6 +2176,9 @@ export function AppProvider({ children }) {
               const t = trackings[i];
               if (t?.ok && t.data?.technician) r.technician = t.data.technician;
               if (t?.ok && Array.isArray(t.data?.support_technicians)) r.support_technicians = t.data.support_technicians;
+              if (t?.ok && Array.isArray(t.data?.arrival_confirmation_requests)) {
+                r.arrival_confirmation_requests = t.data.arrival_confirmation_requests;
+              }
               if (t?.ok && t.data?.journey) r.journey = t.data.journey;
             });
             needBill.forEach((r, i) => {
@@ -3283,6 +3286,9 @@ export function AppProvider({ children }) {
         if (Array.isArray(trackRes.data.support_technicians)) {
           rawReq.support_technicians = trackRes.data.support_technicians;
         }
+        if (Array.isArray(trackRes.data.arrival_confirmation_requests)) {
+          rawReq.arrival_confirmation_requests = trackRes.data.arrival_confirmation_requests;
+        }
         if (trackRes.data.location) rawReq.location = trackRes.data.location;
       }
       if (photoRes?.ok) {
@@ -3792,11 +3798,12 @@ export function AppProvider({ children }) {
       const o = (stateRef.current?.orders || []).find((x) => x.code === code);
       if (!o?.dbRequestId || (!force && o._detailHydrated)) return false;
       const seqBefore = syncSeqRef.current;
-      // Đơn đã xong / huỷ không còn tải thông tin thợ lúc đồng bộ -> tải khi mở đơn (đơn chưa có thợ thì bỏ qua).
+      // Đơn đang hoạt động luôn tải /tracking khi mở đơn (lấy journey, đội thợ phụ & arrival_confirmation_requests).
+      // Đơn đã xong chỉ tải /tracking khi chưa có thông tin thợ.
       const needTracking =
-        !o.tech?.code &&
         !["pending", "cancelled"].includes(o.status) &&
-        o.backendStatus !== "RECEIVED";
+        o.backendStatus !== "RECEIVED" &&
+        (o.status !== "done" || !o.tech?.code);
       const [detRes, photoRes, billRes, trackRes] = await Promise.all([
         hrmssApi.getCustomerRequestDetail(o.dbRequestId).catch(() => null),
         hrmssApi.listRequestPhotos(o.dbRequestId).catch(() => null),
@@ -3831,6 +3838,9 @@ export function AppProvider({ children }) {
       if (trackRes?.ok && trackRes.data?.technician) mergedReq.technician = trackRes.data.technician;
       if (trackRes?.ok && Array.isArray(trackRes.data?.support_technicians)) {
         mergedReq.support_technicians = trackRes.data.support_technicians;
+      }
+      if (trackRes?.ok && Array.isArray(trackRes.data?.arrival_confirmation_requests)) {
+        mergedReq.arrival_confirmation_requests = trackRes.data.arrival_confirmation_requests;
       }
       if (trackRes?.ok && trackRes.data?.journey) mergedReq.journey = trackRes.data.journey;
       const photoRows = photoRes?.ok
@@ -3931,6 +3941,9 @@ export function AppProvider({ children }) {
             ...(detRes?.ok && remapped?.history?.length ? { history: remapped.history } : {}),
             ...(remapped?.tech?.code ? { tech: remapped.tech } : {}),
             ...(detRes?.ok && Array.isArray(remapped?.supportTechnicians) ? { supportTechnicians: remapped.supportTechnicians } : {}),
+            ...(trackRes?.ok && Array.isArray(remapped?.arrivalConfirmationRequests)
+              ? { arrivalConfirmationRequests: remapped.arrivalConfirmationRequests }
+              : {}),
             ...(detRes?.ok && Array.isArray(remapped?.materialWarranties) ? { materialWarranties: remapped.materialWarranties } : {}),
             ...(detRes?.ok && remapped?.quote ? { quote: remapped.quote } : {}),
             ...(detRes?.ok && remapped?.diagnosisReport ? { diagnosisReport: remapped.diagnosisReport } : {}),
@@ -4865,10 +4878,21 @@ export function AppProvider({ children }) {
               : [],
           }))
         : null;
+      const srvArrivalReqs = Array.isArray(res.data?.arrival_confirmation_requests)
+        ? res.data.arrival_confirmation_requests
+            .filter((item) => item && item.assignment_id != null)
+            .map((item) => ({
+              assignmentId: item.assignment_id,
+              technicianId: item.technician_id ?? null,
+              requestedAt: item.requested_at ? new Date(item.requested_at).getTime() : null,
+              requestedAtIso: item.requested_at || null,
+            }))
+        : null;
       updateOrder(code, (ord) => ({
         order: {
           ...ord,
           ...(srvSupport ? { supportTechnicians: srvSupport } : {}),
+          ...(srvArrivalReqs ? { arrivalConfirmationRequests: srvArrivalReqs } : {}),
           tracking: loc
             ? {
                 ...(ord.tracking || {}),
@@ -4938,6 +4962,8 @@ export function AppProvider({ children }) {
             "Bạn đang ở quá xa địa chỉ khách. Đến đúng địa chỉ rồi xác nhận đến nơi lại.",
           TRAVEL_NOT_STARTED: "Bấm “Bắt đầu di chuyển” trước khi xác nhận đến nơi.",
           ALREADY_ARRIVED: "Việc này đã xác nhận đến nơi rồi.",
+          JOB_NOT_ACTIVE: "Công việc này đã kết thúc hoặc đã bị huỷ.",
+          INVALID_VISIT_STATE: "Trạng thái lượt sửa hiện tại không còn phù hợp để check-in.",
           ...QUOTE_BLOCK_MESSAGES,
         }[res.code];
         ui.alert(
@@ -4945,8 +4971,13 @@ export function AppProvider({ children }) {
           msg || (res.status > 0 ? res.message : networkError(res)),
           "📍",
         );
-        if (o.dbRequestId) refreshOrderById(o.dbRequestId, { includeBill: false });
-        else syncFromBackend(null, true, { ordersOnly: true });
+        if (Number(res.status) === 404 || ["JOB_NOT_FOUND", "REQUEST_NOT_FOUND", "JOB_NOT_ACTIVE"].includes(res.code)) {
+          syncFromBackend(null, true, { ordersOnly: true });
+        } else if (o.dbRequestId) {
+          refreshOrderById(o.dbRequestId, { includeBill: false });
+        } else {
+          syncFromBackend(null, true, { ordersOnly: true });
+        }
         return false;
       }
       const lateness = res.data?.lateness || {};
@@ -4964,6 +4995,7 @@ export function AppProvider({ children }) {
         accuracy: effectiveCheckIn.accuracy,
         label: effectiveCheckIn.label,
         at: now,
+        method: "GPS",
       };
       if (supportWaiting) {
         updateOrder(code, (ord) => ({
@@ -4972,6 +5004,8 @@ export function AppProvider({ children }) {
             status: "confirmed",
             visitStatus: "SCHEDULED",
             arrivedAt: now,
+            arrivalConfirmationRequestedAt: null,
+            arrivalMethod: "GPS",
             checkIn: checkInPayload,
           },
         }));
@@ -4983,6 +5017,8 @@ export function AppProvider({ children }) {
         order: withStatus(ord, "diagnosing", now, {
           visitStatus: srvVisitStatus || "IN_PROGRESS",
           arrivedAt: now,
+          arrivalConfirmationRequestedAt: null,
+          arrivalMethod: "GPS",
           checkIn: checkInPayload,
           lateCompensation:
             lateness.tier && lateness.tier !== "ok"
@@ -5012,6 +5048,104 @@ export function AppProvider({ children }) {
           "⏰",
         );
       } else ui.toast("Đã xác nhận vị trí tại nhà khách", "📍");
+      return true;
+    },
+    // Lỗi GPS trên thiết bị thợ: POST /technician/jobs/:assignmentId/arrival-confirmation (body rỗng).
+    requestArrivalConfirmation: async (code) => {
+      const o = s.orders.find((x) => x.code === code);
+      if (!o || !authTokens.get() || !o.dbAssignmentId) {
+        ui.alert(
+          "Không gửi được yêu cầu",
+          "Việc này chưa đồng bộ với hệ thống. Kéo làm mới rồi thử lại.",
+          "ℹ️",
+        );
+        return false;
+      }
+      const res = await hrmssApi.requestTechnicianArrivalConfirmation(o.dbAssignmentId);
+      if (!res.ok) {
+        const msg = {
+          ALREADY_ARRIVED: "Việc này đã xác nhận đến nơi rồi.",
+          ARRIVAL_CONFIRMATION_NOT_PENDING: "Yêu cầu xác nhận đến nơi không còn hiệu lực.",
+          JOB_NOT_ACTIVE: "Công việc này đã kết thúc hoặc đã bị huỷ.",
+          INVALID_VISIT_STATE: "Trạng thái lượt sửa hiện tại không cho phép gửi yêu cầu xác nhận.",
+          TRAVEL_NOT_STARTED: "Bấm “Bắt đầu di chuyển” trước khi báo khách đã đến nơi.",
+          CUSTOMER_ACCOUNT_REQUIRED: "Khách đặt qua tổng đài (không có tài khoản ứng dụng) nên không thể xác nhận trên app.",
+          ...QUOTE_BLOCK_MESSAGES,
+        }[res.code];
+        ui.alert(
+          "Không thể gửi yêu cầu xác nhận",
+          msg || (res.status > 0 ? res.message : networkError(res)),
+          "📍",
+        );
+        if (Number(res.status) === 404 || ["JOB_NOT_FOUND", "REQUEST_NOT_FOUND", "JOB_NOT_ACTIVE"].includes(res.code)) {
+          await syncFromBackend(null, true, { ordersOnly: true });
+        } else if (["ALREADY_ARRIVED", "ARRIVAL_CONFIRMATION_NOT_PENDING", "INVALID_VISIT_STATE"].includes(res.code)) {
+          if (o.dbRequestId) await refreshOrderById(o.dbRequestId, { includeBill: false });
+          else await syncFromBackend(null, true, { ordersOnly: true });
+        }
+        return false;
+      }
+      const srvJob = res.data?.job || null;
+      const reqIso = srvJob?.arrival_confirmation_requested_at || new Date().toISOString();
+      const arrivedIso = srvJob?.arrived_at || null;
+      updateOrder(code, (ord) => ({
+        order: {
+          ...ord,
+          arrivalConfirmationRequestedAt: arrivedIso ? null : new Date(reqIso).getTime(),
+          ...(arrivedIso ? { arrivedAt: new Date(arrivedIso).getTime() } : {}),
+          ...(srvJob?.arrival_method ? { arrivalMethod: srvJob.arrival_method } : {}),
+        },
+      }));
+      ui.toast("Đã báo khách · Chờ khách xác nhận đến nơi", "📍");
+      if (o.dbRequestId) refreshOrderById(o.dbRequestId, { includeBill: false });
+      return true;
+    },
+    // Khách xác nhận thợ đã đến nơi: PATCH /customer/requests/:requestId/arrival-confirmation/:assignmentId (body rỗng).
+    confirmTechnicianArrival: async (code, assignmentId) => {
+      const o = s.orders.find((x) => x.code === code);
+      if (!o || !authTokens.get() || !o.dbRequestId || assignmentId == null) {
+        ui.alert(
+          "Không thể xác nhận",
+          "Đơn hàng chưa đồng bộ với hệ thống. Kéo làm mới rồi thử lại.",
+          "ℹ️",
+        );
+        return false;
+      }
+      const res = await hrmssApi.confirmCustomerTechnicianArrival(o.dbRequestId, assignmentId);
+      if (!res.ok) {
+        const msg = {
+          ALREADY_ARRIVED: "Thợ đã được xác nhận đến nơi trước đó.",
+          ARRIVAL_CONFIRMATION_NOT_PENDING: "Yêu cầu xác nhận này đã hết hiệu lực (thợ có thể đã check-in GPS hoặc đơn đã thay đổi).",
+          JOB_NOT_ACTIVE: "Phân công của thợ không còn hoạt động hoặc đơn đã bị huỷ.",
+          INVALID_VISIT_STATE: "Trạng thái lượt sửa đã thay đổi. Hệ thống đang tải lại trạng thái mới nhất.",
+          TRAVEL_NOT_STARTED: "Thợ chưa bắt đầu di chuyển.",
+          ...QUOTE_BLOCK_MESSAGES,
+        }[res.code];
+        ui.alert(
+          "Không thể xác nhận thợ đến nơi",
+          msg || (res.status > 0 ? res.message : networkError(res)),
+          "📍",
+        );
+        if (Number(res.status) === 404 || ["REQUEST_NOT_FOUND", "JOB_NOT_FOUND"].includes(res.code)) {
+          await syncFromBackend(null, true, { ordersOnly: true });
+        } else if (["ALREADY_ARRIVED", "ARRIVAL_CONFIRMATION_NOT_PENDING", "JOB_NOT_ACTIVE", "INVALID_VISIT_STATE"].includes(res.code)) {
+          await refreshOrderById(o.dbRequestId, { includeBill: false });
+        }
+        return false;
+      }
+      const confirmedAt = res.data?.arrived_at ? new Date(res.data.arrived_at).getTime() : Date.now();
+      const confirmedAid = res.data?.assignment_id ?? assignmentId;
+      updateOrder(code, (ord) => ({
+        order: {
+          ...ord,
+          arrivalConfirmationRequests: (ord.arrivalConfirmationRequests || []).filter(
+            (item) => String(item.assignmentId) !== String(confirmedAid),
+          ),
+          ...(ord.arrivedAt ? {} : { arrivedAt: confirmedAt }),
+        },
+      }));
+      ui.toast("Đã xác nhận thợ đã đến nơi", "✅");
+      await refreshOrderById(o.dbRequestId, { includeBill: false });
       return true;
     },
     // Khách đổi hình thức thanh toán qua lại: CASH ↔ BANK_TRANSFER (VietQR).

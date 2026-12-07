@@ -4,7 +4,7 @@
 //   Gửi lên hệ thống: chẩn đoán, tiến độ, vật tư sử dụng, ảnh minh chứng, biên bản hoàn thành
 // Dùng chung dữ liệu đơn hàng với app Khách hàng (src/store.js) nên hai bên cập nhật cho nhau.
 // ===========================================================================
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, Image, Linking, RefreshControl } from 'react-native';
 import { C, R, shadow, STATUS_META, toneOf } from '../../theme';
 import {
@@ -1422,7 +1422,9 @@ export function TechJobScreen({ params }) {
   const o = s.orders.find((x) => x.code === params.code);
   const cats = useMemo(() => [...new Set((o?.items || []).map((it) => getService(it.id)?.category || categorySlugOf('', it.name)).filter(Boolean))], [o]);
   const draft = useQuoteDraft(o);
-  const next = useNextAction({ inDetail: true })(o);
+  const [gpsFailure, setGpsFailure] = useState(null);
+  const handleGpsFailure = useCallback((info) => setGpsFailure(info || { reason: 'UNAVAILABLE', message: 'Thiết bị không lấy được vị trí GPS.' }), []);
+  const next = useNextAction({ inDetail: true, onGpsFailure: handleGpsFailure })(o);
   const { run, isBusy } = useBusyRunner();
   const [matMode, setMatMode] = useState(null); // 'quote' | 'usage'
   const [showPreQuote, setShowPreQuote] = useState(false);
@@ -1476,7 +1478,12 @@ export function TechJobScreen({ params }) {
     setShowOnsiteApprove(false);
     setOnsitePhotos([]);
     setOnsiteNote('');
+    setGpsFailure(null);
   }, [o?.code]);
+
+  useEffect(() => {
+    if (o?.status !== 'onway' || o?.arrivedAt) setGpsFailure(null);
+  }, [o?.status, o?.arrivedAt]);
 
   useEffect(() => {
     if (o?.status !== 'confirmed' && showPreQuote) setShowPreQuote(false);
@@ -1578,6 +1585,7 @@ export function TechJobScreen({ params }) {
     release: `release:${o.code}`,
     finishPart: `finish-part:${o.code}`,
     onsiteApprove: `onsite-approve:${o.code}`,
+    arrivalConfirm: `arrival-confirm:${o.code}`,
   };
   const busyAccept = isBusy(K.accept);
   const busyDecline = isBusy(K.decline);
@@ -1587,6 +1595,9 @@ export function TechJobScreen({ params }) {
   const busyRelease = isBusy(K.release);
   const busyFinishPart = isBusy(K.finishPart);
   const busyOnsiteApprove = isBusy(K.onsiteApprove);
+  const busyArrivalConfirm = isBusy(K.arrivalConfirm);
+  const waitingCustomerArrival = Boolean(mine && o.status === 'onway' && o.arrivalConfirmationRequestedAt && !o.arrivedAt);
+  const canRequestArrivalConfirm = Boolean(mine && o.status === 'onway' && !o.arrivedAt && !waitingCustomerArrival && gpsFailure);
   const succeeded = (res) => res !== undefined && res !== false && !(res && typeof res === 'object' && res.ok === false);
 
   const addOnsitePhoto = async (source = 'camera') => {
@@ -1820,6 +1831,49 @@ export function TechJobScreen({ params }) {
           <View style={tx.offline}><Text style={{ color: C.goldInk, fontWeight: '700' }}>Bạn đã từ chối việc này. Vẫn có thể nhận lại nếu còn trống lịch.</Text></View>
         ) : null}
         {o.status === 'onway' ? <TrackingCard order={o} compact /> : null}
+
+        {waitingCustomerArrival ? (
+          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <AppIcon name="clock" size={16} color={C.goldInk} strokeWidth={2.2} />
+              <Text style={{ fontWeight: '800', color: C.goldInk, fontSize: 13.5, flex: 1 }}>
+                Chờ khách xác nhận
+              </Text>
+            </View>
+            <Text style={{ color: C.ink2, fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
+              Đã gửi yêu cầu xác nhận đến nơi{o.arrivalConfirmationRequestedAt ? ` lúc ${fmtDateTime(o.arrivalConfirmationRequestedAt)}` : ''}. Nếu lấy được GPS trở lại, bạn vẫn có thể hoàn tất ngay bằng nút «Đã đến nhà khách» bên dưới.
+            </Text>
+            <Btn
+              title="Chờ khách xác nhận"
+              icon="clock"
+              variant="soft"
+              small
+              disabled
+              style={{ marginTop: 10 }}
+              onPress={() => {}}
+            />
+          </Card>
+        ) : canRequestArrivalConfirm ? (
+          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <AppIcon name="map-pin" size={16} color={C.primary} strokeWidth={2.2} />
+              <Text style={{ fontWeight: '800', color: C.ink, fontSize: 13.5, flex: 1 }}>
+                Thiết bị không lấy được vị trí GPS
+              </Text>
+            </View>
+            <Text style={{ color: C.ink2, fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
+              {gpsFailure?.message || 'GPS đang tắt, mất quyền vị trí hoặc hết thời gian chờ.'} Nếu bạn đã có mặt tại nhà khách, bấm nút bên dưới để nhờ khách xác nhận trực tiếp trên ứng dụng.
+            </Text>
+            <Btn
+              title={busyArrivalConfirm ? 'Đang gửi…' : 'Báo khách đã đến nơi'}
+              icon="map-pin"
+              small
+              disabled={busyArrivalConfirm}
+              style={{ marginTop: 10 }}
+              onPress={() => run(K.arrivalConfirm, () => a.requestArrivalConfirmation(o.code))}
+            />
+          </Card>
+        ) : null}
 
         {mine && waitingForLead ? (
           <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.gold }}>
@@ -2804,7 +2858,7 @@ export function TechJobScreen({ params }) {
               );
             })}
           </View>
-          {o.checkIn ? (
+          {(o.checkIn || o.arrivedAt) ? (
             <View
               style={{
                 marginTop: 10,
@@ -2820,7 +2874,10 @@ export function TechJobScreen({ params }) {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
                 <AppIcon name="map-pin" size={14} color={C.green} strokeWidth={2.2} />
                 <Text style={{ fontSize: 12.5, color: C.ink2, fontWeight: '600', flex: 1 }}>
-                  Đã đến nơi{o.checkIn.at ? ` · ${fmtDateTime(o.checkIn.at)}` : ''}
+                  {o.arrivalMethod === 'CUSTOMER_CONFIRMATION'
+                    ? 'Khách đã xác nhận đến nơi'
+                    : 'Đã đến nơi'}
+                  {(o.checkIn?.at || o.arrivedAt) ? ` · ${fmtDateTime(o.checkIn?.at || o.arrivedAt)}` : ''}
                 </Text>
               </View>
               {o.lateCompensation && o.lateCompensation.tier !== 'ok' && (o.lateCompensation.minutesLate || o.lateCompensation.minutes || o.lateCompensation.amount) ? (

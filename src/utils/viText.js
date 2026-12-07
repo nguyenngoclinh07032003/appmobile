@@ -126,6 +126,14 @@ const NOTIF_TYPE_VI = {
   QUOTATION_REVISION: { title: 'Khách yêu cầu báo giá lại', body: 'Vui lòng gửi lại báo giá cho đơn {code}.' },
   TECH_ON_THE_WAY: { title: 'Thợ đang đến', body: 'Thợ đang di chuyển tới địa chỉ của bạn (đơn {code}).' },
   TECH_ARRIVED: { title: 'Thợ đã đến', body: 'Thợ đã có mặt tại địa chỉ của bạn (đơn {code}).' },
+  TECH_ARRIVAL_CONFIRMATION_REQUESTED: {
+    title: 'Xác nhận thợ đã đến',
+    body: 'Thợ báo đã đến địa chỉ của bạn (đơn {code}). Chỉ xác nhận khi thợ đã có mặt.',
+  },
+  TECH_ARRIVAL_CONFIRMED: {
+    title: 'Khách đã xác nhận bạn đến nơi',
+    body: 'Khách hàng đã xác nhận bạn có mặt tại địa chỉ (đơn {code}). Mở công việc để tiếp tục.',
+  },
   LATE_COMPENSATION: { title: 'Voucher bồi thường thợ đến muộn', body: 'Bạn nhận được mã giảm giá bồi thường cho đơn {code}.' },
   REPAIR_NOTE: { title: 'Ghi chú từ thợ', body: 'Thợ vừa cập nhật ghi chú cho đơn {code}.' },
   TECH_RELEASED: { title: 'Đổi thợ cho đơn', body: 'Thợ trước không thể tiếp tục đơn {code}. Hệ thống đang tìm thợ khác.' },
@@ -287,6 +295,8 @@ const ERROR_CODE_VI = {
   TRAVEL_NOT_STARTED: 'Bấm "Bắt đầu di chuyển" trước khi xác nhận đến nơi.',
   ALREADY_ARRIVED: 'Bạn đã xác nhận đến nơi rồi.',
   TOO_FAR_FROM_CUSTOMER: 'Bạn đang ở quá xa nhà khách. Đến gần hơn và bật định vị chính xác rồi thử lại.',
+  ARRIVAL_CONFIRMATION_NOT_PENDING: 'Yêu cầu xác nhận đến nơi không còn hiệu lực hoặc đã được xử lý.',
+  CUSTOMER_ACCOUNT_REQUIRED: 'Khách cần có tài khoản ứng dụng để xác nhận thợ đến nơi.',
   QUOTATION_REVISION_PENDING: 'Khách yêu cầu báo giá lại. Vui lòng gửi báo giá mới.',
   QUOTATION_DUPLICATES_BOOKED_SERVICE: 'Báo giá phát sinh chỉ ghi phần làm thêm, không ghi lại dịch vụ khách đã đặt.',
   QUOTATION_DUPLICATE: 'Báo giá này giống báo giá khách đã duyệt.',
