@@ -253,7 +253,7 @@ export function applyRefreshedUrlsToOrders(orders = [], urlMap = {}) {
     let changed = false;
     const next = list.map((item) => {
       if (!item || typeof item !== 'object') return item;
-      const id = item.dbAttachmentId ?? item.attachment_id ?? item.receiptAttachmentId ?? item.receiptId ?? null;
+      const id = item.dbAttachmentId ?? item.attachment_id ?? item.attachmentId ?? item.receiptAttachmentId ?? item.receiptId ?? null;
       if (id == null) return item;
       const fresh = urlMap[String(id)];
       if (!fresh) return item;
@@ -274,6 +274,7 @@ export function applyRefreshedUrlsToOrders(orders = [], urlMap = {}) {
   const nextOrders = orders.map((o) => {
     if (!o || typeof o !== 'object') return o;
     const evidence = patchList(o.evidence);
+    const _evidence = patchList(o._evidence);
     const attachments = patchList(o.attachments);
     const externalParts = patchList(o.externalParts);
     let quote = o.quote;
@@ -283,10 +284,10 @@ export function applyRefreshedUrlsToOrders(orders = [], urlMap = {}) {
         quote = { ...quote, lines: nextLines };
       }
     }
-    if (evidence === o.evidence && attachments === o.attachments && externalParts === o.externalParts && quote === o.quote) {
+    if (evidence === o.evidence && _evidence === o._evidence && attachments === o.attachments && externalParts === o.externalParts && quote === o.quote) {
       return o;
     }
-    return { ...o, evidence, attachments, externalParts, quote };
+    return { ...o, evidence, ...(_evidence !== o._evidence ? { _evidence } : {}), attachments, externalParts, quote };
   });
 
   return changedAny ? nextOrders : orders;

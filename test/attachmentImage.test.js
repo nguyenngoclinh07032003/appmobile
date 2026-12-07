@@ -191,11 +191,12 @@ test('createAttachmentUrlRefresher: app thợ gom listJobPhotos + listRequestPho
   assert.equal(refresher.getCachedUrl(101), null);
 });
 
-test('applyRefreshedUrlsToOrders: cập nhật URL mới vào evidence, attachments, externalParts và quote.lines', () => {
+test('applyRefreshedUrlsToOrders: cập nhật URL mới vào evidence, _evidence, attachments, externalParts và quote.lines', () => {
   const orders = [
     {
       code: 'ORD-1',
       evidence: [{ id: 'att-10', dbAttachmentId: 10, uri: 'https://old/10?expires=1&sig=old' }],
+      _evidence: [{ id: 'att-10', attachmentId: '10', uri: 'https://old/10?expires=1&sig=old' }],
       attachments: [{ id: 'att-10', dbAttachmentId: 10, uri: 'https://old/10?expires=1&sig=old' }],
       externalParts: [{ itemId: 1, receiptId: 20, receiptUri: 'https://old/20?expires=1&sig=old' }],
       quote: {
@@ -209,6 +210,7 @@ test('applyRefreshedUrlsToOrders: cập nhật URL mới vào evidence, attachme
   const next = applyRefreshedUrlsToOrders(orders, { 10: fresh10, 20: fresh20 });
   assert.notEqual(next, orders);
   assert.equal(next[0].evidence[0].uri, fresh10);
+  assert.equal(next[0]._evidence[0].uri, fresh10);
   assert.equal(next[0].attachments[0].uri, fresh10);
   assert.equal(next[0].externalParts[0].receiptUri, fresh20);
   assert.equal(next[0].quote.lines[0].receiptUri, fresh20);
