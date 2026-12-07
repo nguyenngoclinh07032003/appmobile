@@ -4810,7 +4810,7 @@ export function AppProvider({ children }) {
         }),
       }));
       if (!isSupportAssignment(o)) {
-        getCheckInLocation().then((loc) => {
+        getCheckInLocation({ promptPermission: false }).then((loc) => {
           if (loc)
             hrmssApi
               .updateTechnicianLocation({
@@ -4834,7 +4834,8 @@ export function AppProvider({ children }) {
       if (s.auth?.role === "tech") {
         // Thợ phụ không gửi vị trí đè lên hành trình của thợ chính.
         if (isSupportAssignment(o)) return;
-        const loc = await getCheckInLocation();
+        // Polling nền không bật hộp thoại hệ thống (tránh spam popup GPS trên Android khi thợ tắt định vị).
+        const loc = await getCheckInLocation({ promptPermission: false });
         if (loc) {
           // Server phát technician:location cho khách ngay khi nhận vị trí này (không gửi qua socket).
           hrmssApi

@@ -1862,7 +1862,8 @@ export function TechJobScreen({ params }) {
               </Text>
             </View>
             <Text style={{ color: C.ink2, fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
-              {gpsFailure?.message || 'GPS đang tắt, mất quyền vị trí hoặc hết thời gian chờ.'} Nếu bạn đã có mặt tại nhà khách, bấm nút bên dưới để nhờ khách xác nhận trực tiếp trên ứng dụng.
+              {(typeof gpsFailure?.message === 'string' && gpsFailure.message)
+                || 'GPS đang tắt, mất quyền vị trí hoặc hết thời gian chờ.'}{' '}Nếu bạn đã có mặt tại nhà khách, bấm nút bên dưới để nhờ khách xác nhận trực tiếp trên ứng dụng.
             </Text>
             <Btn
               title={busyArrivalConfirm ? 'Đang gửi…' : 'Báo khách đã đến nơi'}

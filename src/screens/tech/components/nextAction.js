@@ -31,6 +31,24 @@ const destLocOf = (o) => {
   };
 };
 
+// Chuẩn hoá thông điệp lỗi lấy GPS sang chuỗi thuần (describeLocationFailure trả về object { title, message, openSettings }).
+export function formatArrivalGpsFailure(reason, platformOS = Platform.OS) {
+  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const described = describeLocationFailure(reason, { platformOS, userAgent });
+  const rawTitle = typeof described === 'object' && described ? described.title : 'Không lấy được vị trí GPS';
+  const rawMessage = typeof described === 'string'
+    ? described
+    : (typeof described?.message === 'string' ? described.message : 'GPS đang tắt, mất quyền vị trí hoặc hết thời gian chờ.');
+  const cleanMessage = rawMessage
+    .replace(/để vào ca/gi, 'để xác nhận đến nơi')
+    .replace(/["«“]Vào ca["»”]/g, '«Đã đến nhà khách»');
+  return {
+    title: String(rawTitle || 'Không lấy được vị trí GPS'),
+    message: cleanMessage,
+    openSettings: Boolean(described?.openSettings),
+  };
+}
+
 // Lấy GPS thật rồi check-in. Khi thiết bị không lấy được GPS (tắt GPS, mất quyền, hết giờ), gọi onGpsFailure để mở nút "Báo khách đã đến nơi".
 export async function checkInWithGps(o, a, u, { onGpsFailure } = {}) {
   let loc = null;
@@ -46,12 +64,17 @@ export async function checkInWithGps(o, a, u, { onGpsFailure } = {}) {
   const dest = destLocOf(o);
 
   if (!loc || loc.lat == null || loc.lng == null) {
-    const detailMsg = describeLocationFailure(reason);
+    const failureInfo = formatArrivalGpsFailure(reason, Platform.OS);
     if (typeof onGpsFailure === 'function') {
-      onGpsFailure({ reason: reason || 'UNAVAILABLE', message: detailMsg });
+      onGpsFailure({
+        reason: reason || 'UNAVAILABLE',
+        title: failureInfo.title,
+        message: failureInfo.message,
+        openSettings: failureInfo.openSettings,
+      });
       u.alert(
-        'Không lấy được vị trí GPS',
-        `${detailMsg}\n\nNếu bạn đã có mặt tại nhà khách, bấm «Báo khách đã đến nơi» để khách xác nhận trên ứng dụng.`,
+        failureInfo.title,
+        `${failureInfo.message}\n\nNếu bạn đã có mặt tại nhà khách, bấm «Báo khách đã đến nơi» để khách xác nhận trên ứng dụng.`,
         '📍',
       );
       return false;
@@ -61,8 +84,8 @@ export async function checkInWithGps(o, a, u, { onGpsFailure } = {}) {
       return Promise.resolve(a.arrive(o.code, dest));
     }
     u.alert(
-      'Không thể lấy vị trí định vị',
-      `${detailMsg} Bạn có thể mở chi tiết việc để dùng nút «Báo khách đã đến nơi».`,
+      failureInfo.title,
+      `${failureInfo.message} Bạn có thể mở chi tiết việc để dùng nút «Báo khách đã đến nơi».`,
       '📍',
     );
     return false;

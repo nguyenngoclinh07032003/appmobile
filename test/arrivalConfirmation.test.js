@@ -13,6 +13,7 @@ const {
   resolveArrivalConfirmationTechnician,
 } = await import('../src/services/syncService.js');
 const { viNotification, viServerMessage } = await import('../src/utils/viText.js');
+const { describeLocationFailure, LOCATION_REASON } = await import('../src/utils/geoCore.js');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -201,4 +202,15 @@ test('Contract wiring: API routes, UI labels & reminder khớp đúng tài liệ
   assert.match(custSrc, /Chỉ xác nhận khi thợ đã có mặt/);
   assert.match(custSrc, /Xác nhận thợ đã đến/);
   assert.match(custSrc, /confirmTechnicianArrival/);
+
+  const nextSrc = fs.readFileSync(path.join(root, 'src/screens/tech/components/nextAction.js'), 'utf8');
+  assert.match(nextSrc, /export function formatArrivalGpsFailure/);
+  // Không bao giờ truyền thẳng object từ describeLocationFailure vào React Text
+  for (const reason of Object.values(LOCATION_REASON)) {
+    const described = describeLocationFailure(reason, { platformOS: 'android' });
+    assert.equal(typeof described, 'object');
+    assert.equal(typeof described.message, 'string');
+    const describedWeb = describeLocationFailure(reason, { platformOS: 'web' });
+    assert.equal(typeof describedWeb.message, 'string');
+  }
 });

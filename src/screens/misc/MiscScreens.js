@@ -789,6 +789,65 @@ export function OrderScreen({ params }) {
     ? (o.cancelReason || 'Đơn đã được huỷ')
     : (o.status === 'pending' && o.dispatchNote) || meta.desc || STATUS_DESC[o.status];
 
+  const renderArrivalConfirmationCard = () => (
+    Array.isArray(o.arrivalConfirmationRequests) && o.arrivalConfirmationRequests.length > 0 ? (
+      <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <AppIcon name="map-pin" size={18} color={C.primary} strokeWidth={2.2} />
+          <Text style={[mx.tlTitle, { color: C.ink, marginBottom: 0, flex: 1 }]}>
+            Thợ báo đã đến nơi
+          </Text>
+        </View>
+        <Text style={{ color: C.goldInk, fontWeight: '700', fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
+          Chỉ xác nhận khi thợ đã có mặt.
+        </Text>
+        <View style={{ marginTop: 10, gap: 10 }}>
+          {o.arrivalConfirmationRequests.map((reqItem) => {
+            const techMatch = resolveArrivalConfirmationTechnician(reqItem, o);
+            const aidKey = String(reqItem.assignmentId);
+            const busyThis = confirmingArrivalId === aidKey;
+            return (
+              <View
+                key={`arr-conf-${aidKey}`}
+                style={{
+                  padding: 10,
+                  borderRadius: R.sm,
+                  backgroundColor: C.surface,
+                  borderWidth: 1,
+                  borderColor: C.line,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <Text style={{ fontWeight: '800', color: C.ink, fontSize: 13.5, flex: 1 }}>
+                    {techMatch.name}{techMatch.isSupport ? ' (Thợ phụ)' : ''}
+                  </Text>
+                  {reqItem.requestedAt ? (
+                    <Text style={[ui.meta, { marginTop: 0 }]}>{timeAgo(reqItem.requestedAt)}</Text>
+                  ) : null}
+                </View>
+                <Btn
+                  title={busyThis ? 'Đang xác nhận…' : 'Xác nhận thợ đã đến'}
+                  icon="check-circle-2"
+                  small
+                  disabled={Boolean(confirmingArrivalId)}
+                  onPress={async () => {
+                    setConfirmingArrivalId(aidKey);
+                    try {
+                      await a.confirmTechnicianArrival(o.code, reqItem.assignmentId);
+                    } finally {
+                      setConfirmingArrivalId(null);
+                    }
+                  }}
+                />
+              </View>
+            );
+          })}
+        </View>
+      </Card>
+    ) : null
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <TopBar title={o.kind === 'warranty' ? 'Đơn bảo hành' : o.kind === 'followup' ? 'Lịch hẹn tái khám' : 'Chi tiết đơn hàng'} />
@@ -851,6 +910,13 @@ export function OrderScreen({ params }) {
                 </Text>
               ) : null}
             </View>
+
+            {/* ===== Khối xác nhận thợ đã đến nơi ngay đầu màn hình khi thợ gửi yêu cầu (lỗi GPS) ===== */}
+            {Array.isArray(o.arrivalConfirmationRequests) && o.arrivalConfirmationRequests.length > 0 ? (
+              <View style={{ paddingHorizontal: 16 }}>
+                {renderArrivalConfirmationCard()}
+              </View>
+            ) : null}
 
             {/* ===== Khối thanh toán nổi bật ngay đầu màn hình khi chờ thanh toán ===== */}
             {o.status === 'pending_payment' && !isPaid(o) && o.kind !== 'warranty' && o.kind !== 'followup' ? (
@@ -1301,62 +1367,7 @@ export function OrderScreen({ params }) {
               <TrackingCard order={o} paused={!screenActive} />
 
               {/* ===== Xác nhận thợ đã đến nơi khi thiết bị thợ lỗi GPS ===== */}
-              {Array.isArray(o.arrivalConfirmationRequests) && o.arrivalConfirmationRequests.length > 0 ? (
-                <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <AppIcon name="map-pin" size={18} color={C.primary} strokeWidth={2.2} />
-                    <Text style={[mx.tlTitle, { color: C.ink, marginBottom: 0, flex: 1 }]}>
-                      Thợ báo đã đến nơi
-                    </Text>
-                  </View>
-                  <Text style={{ color: C.goldInk, fontWeight: '700', fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
-                    Chỉ xác nhận khi thợ đã có mặt.
-                  </Text>
-                  <View style={{ marginTop: 10, gap: 10 }}>
-                    {o.arrivalConfirmationRequests.map((reqItem) => {
-                      const techMatch = resolveArrivalConfirmationTechnician(reqItem, o);
-                      const aidKey = String(reqItem.assignmentId);
-                      const busyThis = confirmingArrivalId === aidKey;
-                      return (
-                        <View
-                          key={`arr-conf-${aidKey}`}
-                          style={{
-                            padding: 10,
-                            borderRadius: R.sm,
-                            backgroundColor: C.surface,
-                            borderWidth: 1,
-                            borderColor: C.line,
-                            gap: 8,
-                          }}
-                        >
-                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                            <Text style={{ fontWeight: '800', color: C.ink, fontSize: 13.5, flex: 1 }}>
-                              {techMatch.name}{techMatch.isSupport ? ' (Thợ phụ)' : ''}
-                            </Text>
-                            {reqItem.requestedAt ? (
-                              <Text style={[ui.meta, { marginTop: 0 }]}>{timeAgo(reqItem.requestedAt)}</Text>
-                            ) : null}
-                          </View>
-                          <Btn
-                            title={busyThis ? 'Đang xác nhận…' : 'Xác nhận thợ đã đến'}
-                            icon="check-circle-2"
-                            small
-                            disabled={Boolean(confirmingArrivalId)}
-                            onPress={async () => {
-                              setConfirmingArrivalId(aidKey);
-                              try {
-                                await a.confirmTechnicianArrival(o.code, reqItem.assignmentId);
-                              } finally {
-                                setConfirmingArrivalId(null);
-                              }
-                            }}
-                          />
-                        </View>
-                      );
-                    })}
-                  </View>
-                </Card>
-              ) : null}
+              {renderArrivalConfirmationCard()}
 
               {/* ===== Thợ đang cập nhật lại mức giá vật tư theo yêu cầu khách ===== */}
               {o.status !== 'quoted' && o.quote?.isExternalFinalization && o.quote?.revisionRequested ? (
