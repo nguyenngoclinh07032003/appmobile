@@ -68,7 +68,7 @@ export function Btn({ title, onPress, variant = 'primary', small, style, disable
       <Text
         style={[ui.btnText, small && ui.btnTextSm, v.text, textStyle]}
         numberOfLines={1}
-        adjustsFontSizeToFit
+        adjustsFontSizeToFit={Platform.OS === 'ios'}
         minimumFontScale={0.8}
         maxFontSizeMultiplier={1.1}
         ellipsizeMode="tail"
@@ -880,18 +880,20 @@ export const ui = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 18,
     fontWeight: '800',
-    letterSpacing: -0.2,
+    letterSpacing: Platform.OS === 'android' ? 0 : -0.2,
     textAlign: 'center',
     flexShrink: 1,
+    paddingHorizontal: Platform.OS === 'android' ? 2 : 0,
     includeFontPadding: false,
   },
   btnTextSm: {
     fontSize: 12,
     lineHeight: 15,
     fontWeight: '700',
-    letterSpacing: -0.1,
+    letterSpacing: Platform.OS === 'android' ? 0 : -0.1,
     textAlign: 'center',
     flexShrink: 1,
+    paddingHorizontal: Platform.OS === 'android' ? 2 : 0,
     includeFontPadding: false,
   },
   badge: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },

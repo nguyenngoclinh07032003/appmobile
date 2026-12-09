@@ -1234,8 +1234,16 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
   }, [o.procedureIncompleteAt]);
 
   if (!proc || services.length === 0) return null;
-  const allDone = proc.total_steps > 0 && proc.done_steps === proc.total_steps;
-  const progressPct = Math.min(100, Math.max(0, Number(proc.progress_percent) || 0));
+  const allSteps = services.flatMap((sv) => (Array.isArray(sv?.steps) ? sv.steps : []));
+  const totalSteps = Number.isFinite(Number(proc.total_steps))
+    ? Number(proc.total_steps)
+    : (Number.isFinite(Number(proc.total)) ? Number(proc.total) : allSteps.length);
+  const doneSteps = Number.isFinite(Number(proc.done_steps))
+    ? Number(proc.done_steps)
+    : (Number.isFinite(Number(proc.done)) ? Number(proc.done) : allSteps.filter((st) => st?.status && st.status !== 'PENDING').length);
+  const allDone = totalSteps > 0 && doneSteps === totalSteps;
+  const fallbackPct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
+  const progressPct = Math.min(100, Math.max(0, Number.isFinite(Number(proc.progress_percent)) ? Number(proc.progress_percent) : fallbackPct));
 
   const open = (st) => {
     if (busy || !editable || st.status !== 'PENDING') return;
@@ -1285,7 +1293,7 @@ function ProcedureCard({ o, editable, evidence = [], onPreviewPhoto }) {
     <Card style={{ marginTop: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <Text style={[tx.h, { marginBottom: 0, flex: 1 }]}>Quy trình kỹ thuật</Text>
-        <Badge text={`${proc.done_steps}/${proc.total_steps} bước`} fg={allDone ? C.green : C.primary} bg={allDone ? C.greenSoft : C.primarySoft} />
+        <Badge text={`${doneSteps}/${totalSteps} bước`} fg={allDone ? C.green : C.primary} bg={allDone ? C.greenSoft : C.primarySoft} />
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
         <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: C.line, overflow: 'hidden' }}>

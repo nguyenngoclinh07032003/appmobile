@@ -26,15 +26,22 @@ import {
 // =========================================================== DỊCH VỤ
 export function ServicesScreen() {
   const { s, d, nav, svc, setSvc } = useApp();
+  const maintCats = useMemo(
+    () => CATEGORIES.filter((c) => SERVICES.some((x) => x.category === c.id)),
+    [s.catalogVersion],
+  );
+  const activeMaintCat = maintCats.some((c) => c.id === svc.category)
+    ? svc.category
+    : (maintCats[0]?.id || svc.category);
   const kindAll = svc.tab === 'sua-chua' ? REPAIR_SERVICES : svc.tab === 'tron-doi' ? LIFETIME_SERVICES : null;
   const kindCats = kindAll ? CATEGORIES.filter((c) => kindAll.some((x) => x.category === c.id)) : [];
   const list = useMemo(() => {
-    let l = SERVICES.filter((x) => x.category === svc.category);
+    let l = SERVICES.filter((x) => x.category === activeMaintCat);
     if (kindAll) l = svc.kindCat === 'all' ? kindAll : kindAll.filter((x) => x.category === svc.kindCat);
     if (svc.sort === 'asc') l = [...l].sort((x, y) => x.price - y.price);
     if (svc.sort === 'desc') l = [...l].sort((x, y) => y.price - x.price);
     return l;
-  }, [svc, kindAll, s.catalogVersion]);
+  }, [svc, activeMaintCat, kindAll, s.catalogVersion]);
   const type = SERVICE_TYPES.find((t) => t.id === svc.tab);
 
   return (
@@ -58,8 +65,8 @@ export function ServicesScreen() {
           {svc.tab === 'bao-duong' ? (
             <HScroll contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, gap: 10 }}>
               {/* Chỉ danh mục có dịch vụ bảo dưỡng (danh mục backend có thể chỉ có dịch vụ sửa chữa) */}
-              {CATEGORIES.filter((c) => SERVICES.some((x) => x.category === c.id)).map((c) => {
-                const on = svc.category === c.id;
+              {maintCats.map((c) => {
+                const on = activeMaintCat === c.id;
                 const tone = toneOf(c.id);
                 return (
                   <Tap key={c.id} onPress={() => setSvc((p) => ({ ...p, category: c.id }))} style={[sx.catTile, on && { borderColor: tone.fg, backgroundColor: tone.bg }]}>
@@ -86,7 +93,7 @@ export function ServicesScreen() {
           )}
 
           <View style={sx.toolbar}>
-            <Text style={sx.count}>{list.length} dịch vụ{svc.tab === 'bao-duong' ? ` · ${catLabel(svc.category)}` : ` · ${type?.label}${svc.kindCat !== 'all' ? ` ${CAT_SHORT[svc.kindCat]?.toLowerCase() || ''}` : ''}`}</Text>
+            <Text style={sx.count}>{list.length} dịch vụ{svc.tab === 'bao-duong' ? ` · ${catLabel(activeMaintCat)}` : ` · ${type?.label}${svc.kindCat !== 'all' ? ` ${CAT_SHORT[svc.kindCat]?.toLowerCase() || ''}` : ''}`}</Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               {[{ id: 'popular', label: 'Phổ biến' }, { id: 'asc', label: 'Giá ↑' }, { id: 'desc', label: 'Giá ↓' }].map((o) => (
                 <Tap key={o.id} onPress={() => setSvc((p) => ({ ...p, sort: o.id }))} style={[sx.sort, svc.sort === o.id && sx.sortOn]}>

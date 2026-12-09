@@ -1323,13 +1323,15 @@ export function AppProvider({ children }) {
     s.auth?.role === "tech" || s.role === "tech" ? "tech-jobs" : "home",
   );
   const [stack, setStack] = useState([]); // màn hình phủ lên trên tab: [{ name, params, key }]
+  const resolveDefaultMaintenanceCategory = () =>
+    (CATEGORIES.find((c) => SERVICES.some((x) => x.category === c.id)) || CATEGORIES[0])?.id || null;
   // category: danh mục của tab Bảo dưỡng; kindCat: bộ lọc danh mục cho tab Lắp đặt / Sửa chữa / Trọn đời ('all' = tất cả)
-  const [svc, setSvc] = useState({
+  const [svc, setSvc] = useState(() => ({
     tab: "bao-duong",
-    category: null,
+    category: resolveDefaultMaintenanceCategory(),
     kindCat: "all",
     sort: "popular",
-  });
+  }));
   // Đồng bộ trạng thái bật/tắt âm thanh (đặc biệt sau khi hydrate async trên Native)
   const [soundMutedState, setSoundMutedState] = useState(() => isSoundMuted());
   useEffect(() => subscribeSoundMuted(setSoundMutedState), []);
@@ -1343,7 +1345,12 @@ export function AppProvider({ children }) {
     setPendingVoucher(null);
     setActFilter("active");
     setWarrantyQuery("");
-    setSvc({ tab: "bao-duong", category: null, kindCat: "all", sort: "popular" });
+    setSvc({
+      tab: "bao-duong",
+      category: resolveDefaultMaintenanceCategory(),
+      kindCat: "all",
+      sort: "popular",
+    });
   };
   // Kiểm tra định kỳ 30s qua ref (KHÔNG đặt nowTick trong state chung để tránh re-render toàn app mỗi 30 giây).
   const isTechRole = s.auth?.role === "tech";
@@ -1790,16 +1797,13 @@ export function AppProvider({ children }) {
             catalogVersion: Date.now(),
           }));
           setSvc((p) =>
-            p.category && CATEGORIES.some((c) => c.id === p.category)
+            p.category &&
+            CATEGORIES.some((c) => c.id === p.category) &&
+            SERVICES.some((x) => x.category === p.category)
               ? p
               : {
                   ...p,
-                  category:
-                    (
-                      CATEGORIES.find((c) =>
-                        SERVICES.some((x) => x.category === c.id),
-                      ) || CATEGORIES[0]
-                    )?.id || null,
+                  category: resolveDefaultMaintenanceCategory(),
                 },
           );
         }
