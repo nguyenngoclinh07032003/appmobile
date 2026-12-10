@@ -64,6 +64,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
   const [password2, setPassword2] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [formErr, setFormErr] = useState('');
+  const [showForgotHint, setShowForgotHint] = useState(false);
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -101,6 +102,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
     if (busy || submittingRef.current) return;
     setMode(nextMode);
     setFormErr('');
+    setShowForgotHint(false);
     setPassword('');
     setPassword2('');
     setOtp('');
@@ -166,7 +168,11 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
       submittingRef.current = false;
       setBusy(false);
     }
-    if (res && !res.ok && modeRef.current === opMode) setFormErr(authErrorMessage(res, opMode));
+    if (res && !res.ok && modeRef.current === opMode) {
+      setFormErr(authErrorMessage(res, opMode));
+      const errCode = String(res?.code || '').toUpperCase();
+      setShowForgotHint(opMode === 'login' && (errCode === 'LOGIN_RATE_LIMIT' || res?.status === 429));
+    }
   };
 
   const resendResetOtp = async () => {
@@ -321,7 +327,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
                 value={identifier}
                 onChangeText={(t) => {
                   setIdentifier(t);
-                  if (formErr) setFormErr('');
+                  if (formErr) { setFormErr(''); setShowForgotHint(false); }
                   if (mode === 'forgot' && otpSent) {
                     setOtpSent(false);
                     setOtp('');
@@ -359,7 +365,7 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
               label={mode === 'forgot' ? 'Mật khẩu mới' : 'Mật khẩu'}
               icon="lock"
               value={password}
-              onChangeText={(t) => { setPassword(t); if (formErr) setFormErr(''); }}
+              onChangeText={(t) => { setPassword(t); if (formErr) { setFormErr(''); setShowForgotHint(false); } }}
               placeholder={mode === 'login' ? 'Nhập mật khẩu của bạn' : 'Tối thiểu 8 ký tự'}
               secure={!showPw}
               onFocusField={scrollToField}
@@ -386,7 +392,14 @@ export default function AuthScreen({ initialMode = 'login', onBackHome }) {
             {formErr ? (
               <View style={st.errorBox}>
                 <AppIcon name="alert-triangle" size={18} color={C.red} strokeWidth={2.2} />
-                <Text style={st.errorText}>{formErr}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={st.errorText}>{formErr}</Text>
+                  {showForgotHint && mode === 'login' ? (
+                    <Tap onPress={() => handleModeChange('forgot')} hitSlop={8} disabled={busy} style={{ alignSelf: 'flex-start', marginTop: 6 }}>
+                      <Text style={st.errorActionLink}>Quên mật khẩu? Đặt lại ngay →</Text>
+                    </Tap>
+                  ) : null}
+                </View>
               </View>
             ) : null}
 
@@ -588,7 +601,8 @@ const st = StyleSheet.create({
     paddingVertical: 10,
     marginBottom: 12,
   },
-  errorText: { fontSize: 12.5, color: C.redInk, fontWeight: '600', flex: 1, lineHeight: 18 },
+  errorText: { fontSize: 12.5, color: C.redInk, fontWeight: '600', lineHeight: 18 },
+  errorActionLink: { fontSize: 12.5, color: C.primary, fontWeight: '800', textDecorationLine: 'underline' },
 
   // Action links & Submit
   forgotRow: {

@@ -24,6 +24,7 @@ const CODE_MESSAGES = {
   INVALID_USERNAME: 'Tên đăng nhập chưa hợp lệ. Vui lòng kiểm tra lại.',
   ACCOUNT_DISABLED: 'Tài khoản hiện không hoạt động. Vui lòng liên hệ bộ phận hỗ trợ.',
   TOO_MANY_ATTEMPTS: 'Bạn đã thử quá nhiều lần. Vui lòng đợi rồi thử lại.',
+  LOGIN_RATE_LIMIT: 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút hoặc chọn "Quên mật khẩu?" để đặt lại mật khẩu và đăng nhập ngay.',
 };
 
 const FIELD_LABELS = {
@@ -109,6 +110,9 @@ export function authErrorMessage(error, mode = 'login') {
   }
   if (error?.status === 409) {
     return 'Thông tin đăng ký đã được sử dụng. Vui lòng kiểm tra thư điện tử, tên đăng nhập hoặc số điện thoại.';
+  }
+  if (error?.status === 429) {
+    return mode === 'login' ? CODE_MESSAGES.LOGIN_RATE_LIMIT : CODE_MESSAGES.TOO_MANY_ATTEMPTS;
   }
   if (error?.status >= 500) return 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.';
   return mode === 'register'

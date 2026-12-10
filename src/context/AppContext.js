@@ -6957,6 +6957,8 @@ export function AppProvider({ children }) {
           return {
             ok: false,
             error: authErrorMessage(beRes, "login"),
+            code: beRes.code,
+            status: beRes.status,
           };
         }
       } catch (e) {
