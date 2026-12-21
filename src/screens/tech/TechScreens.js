@@ -1476,6 +1476,11 @@ export function TechJobScreen({ params }) {
   const [showFinishSupport, setShowFinishSupport] = useState(false);
   const [supportPartNote, setSupportPartNote] = useState('');
   const [showOnsiteApprove, setShowOnsiteApprove] = useState(false);
+  const [showFollowUp, setShowFollowUp] = useState(false);
+  const [followUpReasonText, setFollowUpReasonText] = useState('');
+  const [followUpRemainingText, setFollowUpRemainingText] = useState('');
+  const [followUpError, setFollowUpError] = useState('');
+  const [sendingFollowUp, setSendingFollowUp] = useState(false);
   const [onsitePhotos, setOnsitePhotos] = useState([]);
   const [onsiteNote, setOnsiteNote] = useState('');
   const [previewTechPhoto, setPreviewTechPhoto] = useState(null);
@@ -1974,13 +1979,30 @@ export function TechJobScreen({ params }) {
           </Card>
         ) : null}
 
-        {/* ===== Đã gửi yêu cầu tái khám ===== */}
+        {/* ===== Yêu cầu hẹn tái khám (đã gửi -> banner; chưa gửi -> nút cho thợ chính đã check-in) ===== */}
         {!isSupport && o.followUpRequested ? (
           <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
             <Text style={{ fontWeight: '800', color: C.primary, fontSize: 13.5 }}>ĐÃ GỬI YÊU CẦU HẸN TÁI KHÁM</Text>
             <Text style={{ color: C.ink2, fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
               Lý do: <Text style={{ fontWeight: '700' }}>{o.followUpReason || 'Chờ linh kiện phụ tùng'}</Text>. Quản lý kỹ thuật Minh Đức đang lên lịch hẹn tái khám tiếp theo.
             </Text>
+          </Card>
+        ) : (!isSupport && mine && (o.arrivedAt || o.checkIn) && ['diagnosing', 'quoted', 'repairing', 'out_of_warranty'].includes(o.status)) ? (
+          <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontWeight: '700', color: C.ink, fontSize: 13 }}>Chưa thể hoàn thành hôm nay?</Text>
+              <Text style={{ color: C.sub, fontSize: 12, marginTop: 2 }}>Gửi lý do để Quản lý xếp lịch hẹn tái khám lượt tiếp theo.</Text>
+            </View>
+            <Btn
+              title="Hẹn tái khám"
+              icon="calendar-clock"
+              variant="soft"
+              small
+              onPress={() => {
+                setFollowUpError('');
+                setShowFollowUp(true);
+              }}
+            />
           </Card>
         ) : null}
 
@@ -3494,6 +3516,69 @@ export function TechJobScreen({ params }) {
         initialSummary={summary}
         evidence={evidence}
       />
+      <Sheet
+        visible={showFollowUp}
+        onClose={() => { if (!sendingFollowUp) setShowFollowUp(false); }}
+        title="Yêu cầu hẹn tái khám"
+        footer={(
+          <Btn
+            title={sendingFollowUp ? 'Đang gửi…' : 'Gửi yêu cầu hẹn tái khám'}
+            icon="calendar-clock"
+            disabled={sendingFollowUp}
+            onPress={async () => {
+              const reasonClean = followUpReasonText.trim();
+              if (!reasonClean) {
+                setFollowUpError('Vui lòng nhập lý do cần hẹn tái khám.');
+                return;
+              }
+              setFollowUpError('');
+              setSendingFollowUp(true);
+              try {
+                const res = await a.requestFollowUp(
+                  o.code,
+                  reasonClean,
+                  followUpRemainingText.trim() || null,
+                );
+                if (res?.ok) {
+                  setShowFollowUp(false);
+                  setFollowUpReasonText('');
+                  setFollowUpRemainingText('');
+                } else {
+                  setFollowUpError(res?.error || 'Không gửi được yêu cầu hẹn tái khám.');
+                }
+              } catch (ex) {
+                setFollowUpError(ex?.message || 'Không gửi được yêu cầu hẹn tái khám.');
+              } finally {
+                setSendingFollowUp(false);
+              }
+            }}
+          />
+        )}
+      >
+        <Text style={[ui.meta, { marginBottom: 10 }]}>
+          Dùng khi công việc chưa thể xong trong lượt này (thiếu linh kiện, hết giờ...). Quản lý sẽ xếp thêm lượt đến tiếp theo trên cùng đơn {o.code}.
+        </Text>
+        <Field
+          label="Lý do hẹn tái khám *"
+          multiline
+          maxLength={500}
+          value={followUpReasonText}
+          onChangeText={(t) => {
+            setFollowUpReasonText(t);
+            if (followUpError) setFollowUpError('');
+          }}
+          placeholder="VD: Chờ đặt bo mạch điều hoà chính hãng"
+        />
+        <Field
+          label="Phần việc còn lại (tuỳ chọn)"
+          multiline
+          maxLength={500}
+          value={followUpRemainingText}
+          onChangeText={setFollowUpRemainingText}
+          placeholder="VD: Lắp bo mạch mới và chạy thử máy 30 phút"
+        />
+        {followUpError ? <Text style={{ color: C.red, fontSize: 12.5, marginTop: 6 }}>{followUpError}</Text> : null}
+      </Sheet>
       <Sheet
         visible={Boolean(previewTechPhoto)}
         onClose={() => setPreviewTechPhoto(null)}

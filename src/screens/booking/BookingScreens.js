@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Image, Platform } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Image, Platform, Alert } from 'react-native';
 import { C, R, shadow } from '../../theme';
 import {
   getService, formatVND, discountOf, isEstimate, isClean, durationText, featureFor, stepsFor, videoFor,
@@ -18,7 +18,15 @@ import {
   TimeRangeSlider, minutesToSlotStr,
 } from '../../components';
 import { pickImage, validateVietnamesePhone, validateStreetAddress, validateContactName, sanitizeVnPhoneInput } from '../../utils';
-import { getCheckInLocation, geocodeAddress } from '../../utils/geo';
+import {
+  getCheckInLocation,
+  geocodeAddress,
+  reverseGeocodeAddress,
+  matchHanoiWardFromAddress,
+  formatSuggestedStreet,
+  formatReverseGeocodeSummary,
+  distanceKm,
+} from '../../utils/geo';
 import { primaryImagePath, toServiceImageUrl } from '../../utils/serviceImage';
 import {
   nextDays, minSelectableMinute, defaultSelectableMinute, MAX_DAY_MINUTE, LEAD_MINUTES, SLOT_STEP_MINUTES,
@@ -1584,18 +1592,46 @@ export function AddressFormScreen({ params }) {
   ));
   const [locating, setLocating] = useState(false);
   const [locError, setLocError] = useState('');
+  const [gpsHint, setGpsHint] = useState('');
+  const [gpsMismatchNote, setGpsMismatchNote] = useState('');
   const coordsClearedRef = useRef(false);
+  const coordsFromGpsRef = useRef(false);
+  const gpsWardCodeRef = useRef(null);
   const [err, setErr] = useState({});
+
+  const GPS_MISMATCH_KM = 3;
 
   const pickCurrentLocation = async () => {
     if (locating) return;
     setLocating(true);
     setLocError('');
+    setGpsMismatchNote('');
     try {
       const loc = await getCheckInLocation({ timeoutMs: 10000, promptPermission: true });
       if (loc && loc.lat != null && loc.lng != null) {
         coordsClearedRef.current = false;
-        setCoords({ lat: loc.lat, lng: loc.lng });
+        coordsFromGpsRef.current = true;
+        const nextCoords = { lat: loc.lat, lng: loc.lng };
+        setCoords(nextCoords);
+        // Reverse geocode kiểu Shopee: tự gợi ý / chọn khớp Phường/Xã Hà Nội và điền đường nếu đang trống.
+        const place = await reverseGeocodeAddress(nextCoords, { timeoutMs: 4000 }).catch(() => null);
+        if (place) {
+          const summary = formatReverseGeocodeSummary(place);
+          setGpsHint(summary);
+          const matchedWard = matchHanoiWardFromAddress(place, wards);
+          if (matchedWard) {
+            gpsWardCodeRef.current = matchedWard.code;
+            setWard({ code: matchedWard.code, name: matchedWard.name });
+            setErr((prev) => ({ ...prev, area: '', form: '' }));
+          }
+          const suggestedStreet = formatSuggestedStreet(place);
+          if (suggestedStreet && !street.trim()) {
+            setStreet(suggestedStreet);
+            setErr((prev) => ({ ...prev, street: '', form: '' }));
+          }
+        } else {
+          setGpsHint('');
+        }
       } else {
         setLocError('Không lấy được vị trí GPS. Kiểm tra quyền vị trí trên thiết bị rồi thử lại.');
       }
@@ -1604,6 +1640,39 @@ export function AddressFormScreen({ params }) {
     } finally {
       setLocating(false);
     }
+  };
+
+  const commitSave = async (finalCoords) => {
+    let res;
+    try {
+      res = (await callAction(a.saveAddress, {
+        id: initial?.id,
+        name: name.trim(),
+        gender,
+        phone: phone.trim(),
+        area,
+        wardCode: ward.code,
+        wardName: ward.name,
+        street: street.trim(),
+        isDefault: mustBeDefault ? true : isDefault,
+        latitude: finalCoords?.lat ?? null,
+        longitude: finalCoords?.lng ?? null,
+      })) || {};
+    } catch (ex) {
+      res = { ok: false, error: errorText(ex, 'Không lưu được địa chỉ. Vui lòng thử lại.') };
+    }
+    if (!res.ok) {
+      const apiMsg = errorText(res, 'Không lưu được địa chỉ. Vui lòng thử lại.');
+      const isAreaErr = res.code === 'INVALID_WARD' || /phường|xã|khu vực|ward/i.test(apiMsg);
+      setErr((prev) => ({ ...prev, ...(isAreaErr ? { area: apiMsg } : { form: apiMsg }) }));
+      return;
+    }
+    const id = res.id;
+    if (params.useNow) {
+      if (id) a.selectAddress(id);
+      if (nav.stack.some((x) => x.name === 'checkout')) { nav.popTo('checkout'); return; }
+    }
+    nav.back();
   };
 
   const save = async () => {
@@ -1622,8 +1691,8 @@ export function AddressFormScreen({ params }) {
     if (Object.keys(e).length) return;
     await runSaving(async () => {
       let finalCoords = coords;
+      const fullAddressText = `${street.trim()}, ${ward.name}, Thành phố Hà Nội`;
       if (!finalCoords && !coordsClearedRef.current) {
-        const fullAddressText = `${street.trim()}, ${ward.name}, Thành phố Hà Nội`;
         const geo = await geocodeAddress(fullAddressText, { timeoutMs: 3000 }).catch(() => null);
         if (geo) {
           finalCoords = geo;
@@ -1635,37 +1704,44 @@ export function AddressFormScreen({ params }) {
             setCoords(finalCoords);
           }
         }
-      }
-      let res;
-      try {
-        res = (await callAction(a.saveAddress, {
-          id: initial?.id,
-          name: name.trim(),
-          gender,
-          phone: phone.trim(),
-          area,
-          wardCode: ward.code,
-          wardName: ward.name,
-          street: street.trim(),
-          isDefault: mustBeDefault ? true : isDefault,
-          latitude: finalCoords?.lat ?? null,
-          longitude: finalCoords?.lng ?? null,
-        })) || {};
-      } catch (ex) {
-        res = { ok: false, error: errorText(ex, 'Không lưu được địa chỉ. Vui lòng thử lại.') };
-      }
-      if (!res.ok) {
-        const apiMsg = errorText(res, 'Không lưu được địa chỉ. Vui lòng thử lại.');
-        const isAreaErr = res.code === 'INVALID_WARD' || /phường|xã|khu vực|ward/i.test(apiMsg);
-        setErr((prev) => ({ ...prev, ...(isAreaErr ? { area: apiMsg } : { form: apiMsg }) }));
+        await commitSave(finalCoords);
         return;
       }
-      const id = res.id;
-      if (params.useNow) {
-        if (id) a.selectAddress(id);
-        if (nav.stack.some((x) => x.name === 'checkout')) { nav.popTo('checkout'); return; }
+
+      // Kiểm tra kiểu Shopee: nếu đã có GPS mà địa chỉ chữ lệch > 3 km thì hỏi khách chọn nguồn toạ độ (không chặn cứng).
+      if (finalCoords) {
+        const geo = await geocodeAddress(fullAddressText, { timeoutMs: 3000 }).catch(() => null);
+        const gap = geo ? distanceKm(finalCoords, geo) : null;
+        if (gap != null && gap > GPS_MISMATCH_KM && Platform.OS !== 'web') {
+          Alert.alert(
+            'Vị trí GPS đang lệch với địa chỉ',
+            `Toạ độ GPS hiện tại cách địa chỉ "${street.trim()}, ${ward.name}" khoảng ${gap} km. Bạn muốn lưu theo bên nào?`,
+            [
+              { text: 'Huỷ', style: 'cancel' },
+              {
+                text: 'Dùng theo địa chỉ chữ',
+                onPress: () => {
+                  coordsFromGpsRef.current = false;
+                  gpsWardCodeRef.current = null;
+                  setCoords(geo);
+                  setGpsHint('');
+                  setGpsMismatchNote('');
+                  runSaving(() => commitSave(geo));
+                },
+              },
+              {
+                text: 'Giữ GPS hiện tại',
+                onPress: () => {
+                  runSaving(() => commitSave(finalCoords));
+                },
+              },
+            ],
+          );
+          return;
+        }
       }
-      nav.back();
+
+      await commitSave(finalCoords);
     });
   };
 
@@ -1752,7 +1828,11 @@ export function AddressFormScreen({ params }) {
                   <Tap
                     onPress={() => {
                       coordsClearedRef.current = true;
+                      coordsFromGpsRef.current = false;
+                      gpsWardCodeRef.current = null;
                       setCoords(null);
+                      setGpsHint('');
+                      setGpsMismatchNote('');
                       setLocError('');
                     }}
                     hitSlop={6}
@@ -1763,14 +1843,22 @@ export function AddressFormScreen({ params }) {
               ) : null}
             </View>
             {coords ? (
-              <Text style={[ui.meta, { marginTop: 0 }]}>
-                Toạ độ: {Number(coords.lat).toFixed(5)}, {Number(coords.lng).toFixed(5)}
-              </Text>
+              <View style={{ gap: 2 }}>
+                <Text style={[ui.meta, { marginTop: 0 }]}>
+                  Toạ độ: {Number(coords.lat).toFixed(5)}, {Number(coords.lng).toFixed(5)}
+                </Text>
+                {gpsHint ? (
+                  <Text style={[ui.meta, { marginTop: 0, color: C.sub }]}>
+                    Vị trí ước tính: {gpsHint}
+                  </Text>
+                ) : null}
+              </View>
             ) : (
               <Text style={[ui.meta, { marginTop: 0 }]}>
                 Chưa có toạ độ — lấy GPS tại nhà để tìm thợ gần nhất
               </Text>
             )}
+            {gpsMismatchNote ? <Text style={{ color: C.amber || '#B45309', fontSize: 12 }}>{gpsMismatchNote}</Text> : null}
             {locError ? <Text style={{ color: C.red, fontSize: 12 }}>{locError}</Text> : null}
             <Btn
               title={locating ? 'Đang định vị…' : 'Lấy vị trí hiện tại (GPS)'}
@@ -1807,7 +1895,20 @@ export function AddressFormScreen({ params }) {
                 <Text style={[ui.meta, { marginTop: 8 }]}>Không tìm thấy phường/xã khớp "{wardQuery.trim()}".</Text>
               ) : null}
               {filteredWards.map((w) => (
-                <Tap key={w.code} style={bx.option} onPress={() => { setWard({ code: w.code, name: w.name }); setShowArea(false); setErr((prev) => ({ ...prev, area: '' })); }}>
+                <Tap
+                  key={w.code}
+                  style={bx.option}
+                  onPress={() => {
+                    setWard({ code: w.code, name: w.name });
+                    setShowArea(false);
+                    setErr((prev) => ({ ...prev, area: '' }));
+                    if (coordsFromGpsRef.current && gpsWardCodeRef.current != null && String(gpsWardCodeRef.current) !== String(w.code)) {
+                      setGpsMismatchNote('Bạn vừa đổi phường/xã khác với vị trí GPS đã lấy. Hãy bấm lấy lại GPS hoặc xoá toạ độ nếu đặt hộ địa chỉ khác.');
+                    } else {
+                      setGpsMismatchNote('');
+                    }
+                  }}
+                >
                   <Radio on={String(ward?.code ?? '') === String(w.code)} />
                   <Text style={bx.optionText}>{w.name}</Text>
                 </Tap>

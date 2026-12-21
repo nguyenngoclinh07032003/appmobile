@@ -340,3 +340,85 @@ export function describeLocationFailure(reason, { platformOS, userAgent } = {}) 
       };
   }
 }
+
+// Chuẩn hóa tiếng Việt không dấu để so khớp tên phường/xã từ reverse geocoding với danh sách chuẩn của backend.
+const normalizePlaceText = (text) => String(text || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/đ/g, 'd')
+  .replace(/Đ/g, 'D')
+  .toLowerCase()
+  .replace(/[^a-z0-9\s]/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const stripAdminPrefix = (norm) => norm
+  .replace(/^(phuong|xa|thi tran|quan|huyen|thi xa|thanh pho|tp|p|x|tt)\s+/i, '')
+  .trim();
+
+// Từ kết quả reverseGeocodeAsync (expo-location), tìm phường/xã Hà Nội khớp nhất trong danh sách backend.
+export function matchHanoiWardFromAddress(place, wards) {
+  if (!place || !Array.isArray(wards) || !wards.length) return null;
+  const rawCandidates = [
+    place.district,
+    place.subregion,
+    place.city,
+    place.name,
+    place.street,
+  ].filter(Boolean);
+  const candidates = rawCandidates.map((c) => {
+    const n = normalizePlaceText(c);
+    return { full: n, core: stripAdminPrefix(n) };
+  }).filter((c) => c.core.length >= 2);
+  if (!candidates.length) return null;
+
+  const indexed = wards.map((w) => {
+    const full = normalizePlaceText(w?.name);
+    return { ward: w, full, core: stripAdminPrefix(full) };
+  }).filter((w) => w.core.length >= 2);
+
+  // 1) Khớp chính xác (có hoặc không có tiền tố Phường/Xã)
+  for (const c of candidates) {
+    const exact = indexed.find((w) => w.full === c.full || w.core === c.core);
+    if (exact) return exact.ward;
+  }
+  // 2) Khớp bao hàm theo tên dài nhất để tránh nhầm tên ngắn
+  const sorted = [...indexed].sort((a, b) => b.core.length - a.core.length);
+  for (const c of candidates) {
+    const partial = sorted.find((w) => c.full.includes(w.core) && w.core.length >= 4);
+    if (partial) return partial.ward;
+  }
+  return null;
+}
+
+// Gợi ý số nhà + tên đường ngắn gọn từ reverseGeocodeAsync (tránh điền mã Plus Code như "3HF7+XQ").
+export function formatSuggestedStreet(place) {
+  if (!place || typeof place !== 'object') return '';
+  const plusCode = /^[A-Z0-9]{4,8}\+[A-Z0-9]{2,4}/i;
+  const num = String(place.streetNumber || '').trim();
+  const street = String(place.street || '').trim();
+  const combined = [num, street].filter(Boolean).join(' ').trim();
+  if (combined && !plusCode.test(combined)) return combined;
+  const name = String(place.name || '').trim();
+  if (name && !plusCode.test(name) && name !== String(place.city || '').trim() && name !== String(place.district || '').trim()) {
+    return name;
+  }
+  return '';
+}
+
+// Chuỗi tóm tắt dễ đọc để hiển thị ngay dưới toạ độ GPS trong form địa chỉ.
+export function formatReverseGeocodeSummary(place) {
+  if (!place || typeof place !== 'object') return '';
+  const parts = [
+    formatSuggestedStreet(place),
+    String(place.district || '').trim(),
+    String(place.subregion || '').trim(),
+    String(place.city || '').trim(),
+  ].filter(Boolean);
+  const unique = [];
+  for (const p of parts) {
+    const n = normalizePlaceText(p);
+    if (n && !unique.some((u) => normalizePlaceText(u) === n)) unique.push(p);
+  }
+  return unique.join(', ');
+}
