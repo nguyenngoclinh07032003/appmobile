@@ -1188,7 +1188,8 @@ export const mapBackendTechJobToOrder = (job, techProfile = TECH_ME) => {
     // đang do thợ khác xử lý -> bỏ khỏi danh sách của thợ này.
     if (rs === 'COMPLETED' && (assignmentStatus === 'ENDED' || job.completed_at)) status = 'done';
     else if (rs.startsWith('CANCELLED') && ['ENDED', 'CANCELLED'].includes(assignmentStatus)) status = 'cancelled';
-    else if (job.completed_at) status = 'done';
+    // Lượt kết thúc vì văn phòng đã xếp lượt tái khám (lượt mới là việc riêng) mà đơn chưa xong -> không phải "Hoàn thành", ẩn thẻ lượt cũ.
+    else if (job.completed_at && !visit.follow_up_reason) status = 'done';
     else return null;
   } else {
     // Đã ghi chẩn đoán (không gắn needs_quotation: true) mà đơn vẫn IN_PROGRESS = thợ xác nhận không có phát sinh, đang sửa.
@@ -1451,7 +1452,8 @@ export const mapBackendTechJobToOrder = (job, techProfile = TECH_ME) => {
           receiptUrl: it.receipt_url || it.receipt_image_url || att?.image_url || att?.file_url || att?.url || att?.uri || null,
         };
       }),
-    followUpRequested: Boolean(visit.follow_up_reason),
+    // Chỉ hiện "đã gửi yêu cầu hẹn tái khám" khi lượt còn hiệu lực; lượt đã đóng = văn phòng đã xếp lịch tái khám xong.
+    followUpRequested: Boolean(visit.follow_up_reason) && !isEnded,
     // Đánh giá của khách nếu server trả kèm việc (nếu không, AppContext gắn từ GET /technician/jobs/reviews).
     rating: (req.review || job.review) ? {
       stars: Number((req.review || job.review).rating) || 5,
