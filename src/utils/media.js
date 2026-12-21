@@ -1,5 +1,9 @@
 import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+
+// Cạnh dài tối đa khi tải lên: trùng với backend (image-storage maxDimension = 1600), ảnh to hơn chỉ tốn mạng.
+const MAX_UPLOAD_SIDE = 1600;
 
 const compressWebFile = (f) => new Promise((resolve) => {
   const url = URL.createObjectURL(f);
@@ -37,8 +41,25 @@ const pickWeb = (capture) => new Promise((resolve) => {
   input.click();
 });
 
+// Thu nhỏ cạnh dài về MAX_UPLOAD_SIDE và nén JPEG 0.75 để tải lên nhanh (ảnh 12MP ~3MB -> ~300KB).
+// Lỗi thu nhỏ -> trả ảnh gốc từ picker (vẫn tải lên được như trước).
+export const shrinkForUpload = async (asset, manipulator = ImageManipulator) => {
+  const { uri, width, height } = asset;
+  try {
+    const ctx = manipulator.manipulate(uri);
+    if (width > MAX_UPLOAD_SIDE || height > MAX_UPLOAD_SIDE) {
+      ctx.resize(width >= height ? { width: MAX_UPLOAD_SIDE } : { height: MAX_UPLOAD_SIDE });
+    }
+    const image = await ctx.renderAsync();
+    const out = await image.saveAsync({ compress: 0.75, format: SaveFormat.JPEG });
+    return out?.uri || uri;
+  } catch (e) {
+    return uri;
+  }
+};
+
 // Bản native (iOS / Android): expo-image-picker. Trả uri file:// (api.js tải lên dạng multipart { uri, name, type }).
-// Ảnh nén 0.6 để tải nhanh và không vượt giới hạn dung lượng của backend.
+// Picker nén 0.6 (dự phòng khi không thu nhỏ được), sau đó shrinkForUpload thu nhỏ trước khi tải lên.
 const nativePick = async (fromCamera) => {
   try {
     const perm = fromCamera
@@ -48,7 +69,7 @@ const nativePick = async (fromCamera) => {
     const opts = { mediaTypes: ['images'], quality: 0.6, allowsEditing: false, exif: false };
     const res = fromCamera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (res.canceled || !res.assets?.length) return undefined;
-    return res.assets[0].uri;
+    return await shrinkForUpload(res.assets[0]);
   } catch (e) {
     return null;
   }
