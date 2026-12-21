@@ -1216,6 +1216,16 @@ export const mapBackendTechJobToOrder = (job, techProfile = TECH_ME) => {
   if (assignRole === 'SUPPORT' && !isEnded && !job.arrived_at && !['done', 'cancelled', 'pending_payment'].includes(status)) {
     status = job.travel_started_at ? 'onway' : 'confirmed';
   }
+  // Lượt tái khám: đơn vẫn IN_PROGRESS / READY_FOR_REPAIR nhưng lượt mới còn SCHEDULED (thợ chưa check-in)
+  // -> phải hiện "Bắt đầu di chuyển / Đã đến nơi", không phải "Đang thực hiện" (backend chặn làm bước: INVALID_VISIT_STATE).
+  if (
+    !isEnded &&
+    !job.arrived_at &&
+    String(visit.visit_status || '').toUpperCase() === 'SCHEDULED' &&
+    ['repairing', 'diagnosing'].includes(status)
+  ) {
+    status = job.travel_started_at ? 'onway' : 'confirmed';
+  }
   if (
     rs === 'DIAGNOSED_PENDING_QUOTATION' &&
     !hasPendingQuote &&
