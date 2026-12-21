@@ -153,7 +153,7 @@ import { CompleteSheet } from "./components/CompleteSheet";
 import { ExternalPartsFinalizeSheet } from "./components/ExternalPartsFinalizeSheet";
 import { UsedAndExtraMaterialsCard } from "./components/UsedAndExtraMaterialsCard";
 import { AppInfoSection } from "./components/AppInfoSection";
-import { FOLLOW_UP_ENABLED } from "../../constants/config";
+import { FOLLOW_UP_ENABLED, PRE_VISIT_QUOTE_ENABLED } from "../../constants/config";
 
 
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
@@ -4092,7 +4092,8 @@ export function TechJobScreen({ params }) {
           ) : null}
 
           {/* Báo giá trước khi xuất phát (Thợ chủ động thỏa thuận trước khi đi) */}
-          {!isSupport &&
+          {PRE_VISIT_QUOTE_ENABLED &&
+          !isSupport &&
           o.status === "confirmed" &&
           mine &&
           !o.quote &&

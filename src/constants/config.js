@@ -40,3 +40,6 @@ export const APP_CONFIG = {
 
 // Tạm tắt luồng hẹn tái khám (nút của thợ + banner ở app thợ và app khách). Bật lại: đổi thành true.
 export const FOLLOW_UP_ENABLED = false;
+
+// Tắt báo giá trước khi xuất phát: thợ phải đến nơi kiểm tra rồi mới lập báo giá. Bật lại: đổi thành true.
+export const PRE_VISIT_QUOTE_ENABLED = false;
