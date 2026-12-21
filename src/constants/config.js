@@ -37,3 +37,6 @@ export const APP_CONFIG = {
   tokenStorageKey: "tho-hrmss-jwt-token",
   refreshTokenStorageKey: "tho-hrmss-refresh-token",
 };
+
+// Tạm tắt luồng hẹn tái khám (nút của thợ + banner ở app thợ và app khách). Bật lại: đổi thành true.
+export const FOLLOW_UP_ENABLED = false;

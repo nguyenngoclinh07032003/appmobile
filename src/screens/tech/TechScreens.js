@@ -153,9 +153,8 @@ import { CompleteSheet } from "./components/CompleteSheet";
 import { ExternalPartsFinalizeSheet } from "./components/ExternalPartsFinalizeSheet";
 import { UsedAndExtraMaterialsCard } from "./components/UsedAndExtraMaterialsCard";
 import { AppInfoSection } from "./components/AppInfoSection";
+import { FOLLOW_UP_ENABLED } from "../../constants/config";
 
-// Tạm ẩn nút "Hẹn tái khám" của thợ (không dùng luồng tái khám khi demo). Bật lại: đổi thành true.
-const SHOW_FOLLOW_UP_BUTTON = false;
 
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const DECLINE_REASONS = [
@@ -3836,7 +3835,7 @@ export function TechJobScreen({ params }) {
 
           {/* ===== Đã gửi yêu cầu tái khám ===== */}
           {/* ===== Yêu cầu hẹn tái khám (đã gửi -> banner; chưa gửi -> nút cho thợ chính đã check-in) ===== */}
-          {!isSupport && o.followUpRequested ? (
+          {FOLLOW_UP_ENABLED && !isSupport && o.followUpRequested ? (
             <Card
               style={{
                 marginTop: 12,
@@ -3867,7 +3866,7 @@ export function TechJobScreen({ params }) {
                 theo.
               </Text>
             </Card>
-          ) : SHOW_FOLLOW_UP_BUTTON &&
+          ) : FOLLOW_UP_ENABLED &&
             !isSupport &&
             mine &&
             (o.arrivedAt || o.checkIn) &&

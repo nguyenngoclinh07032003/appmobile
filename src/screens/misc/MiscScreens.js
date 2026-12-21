@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, RefreshControl, StyleSheet, TextInput, Platform, Image, Linking } from 'react-native';
 import { C, R, shadow, toneOf, grad } from '../../theme';
+import { FOLLOW_UP_ENABLED } from '../../constants/config';
 import {
   ALL_SERVICES, SERVICES, REPAIR_SERVICES, CATEGORIES, POPULAR_SEARCHES, FAQ, ORDER_STEPS, HOTLINE, STATUS_DESC, stepIndexOf,
   getService, formatVND, normalize, catLabel, catIcon, tierOf, TIERS, MATERIALS,
@@ -1948,7 +1949,7 @@ export function OrderScreen({ params }) {
               ) : null}
 
               {/* ===== Yêu cầu hẹn tái khám ===== */}
-              {o.followUpRequested ? (
+              {FOLLOW_UP_ENABLED && o.followUpRequested ? (
                 <Card style={{ marginTop: 12, backgroundColor: C.card, borderColor: C.line, borderLeftWidth: 3.5, borderLeftColor: C.primary }}>
                   <Text style={[mx.tlTitle, { color: C.primary }]}>KTV đã hẹn lịch tái khám</Text>
                   <Text style={{ color: C.ink2, marginTop: 6, lineHeight: 20 }}>
