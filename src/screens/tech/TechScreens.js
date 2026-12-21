@@ -154,6 +154,9 @@ import { ExternalPartsFinalizeSheet } from "./components/ExternalPartsFinalizeSh
 import { UsedAndExtraMaterialsCard } from "./components/UsedAndExtraMaterialsCard";
 import { AppInfoSection } from "./components/AppInfoSection";
 
+// Tạm ẩn nút "Hẹn tái khám" của thợ (không dùng luồng tái khám khi demo). Bật lại: đổi thành true.
+const SHOW_FOLLOW_UP_BUTTON = false;
+
 const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const DECLINE_REASONS = [
   "Bận lịch khác",
@@ -3864,7 +3867,8 @@ export function TechJobScreen({ params }) {
                 theo.
               </Text>
             </Card>
-          ) : !isSupport &&
+          ) : SHOW_FOLLOW_UP_BUTTON &&
+            !isSupport &&
             mine &&
             (o.arrivedAt || o.checkIn) &&
             ["diagnosing", "quoted", "repairing", "out_of_warranty"].includes(
