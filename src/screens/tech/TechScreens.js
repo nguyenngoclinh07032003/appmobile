@@ -1627,7 +1627,7 @@ export function TechJobScreen({ params }) {
   const busyOnsiteApprove = isBusy(K.onsiteApprove);
   const busyArrivalConfirm = isBusy(K.arrivalConfirm);
   const waitingCustomerArrival = Boolean(mine && o.status === 'onway' && o.arrivalConfirmationRequestedAt && !o.arrivedAt);
-  const canRequestArrivalConfirm = Boolean(mine && o.status === 'onway' && !o.arrivedAt && !waitingCustomerArrival && gpsFailure);
+  const canRequestArrivalConfirm = Boolean(mine && o.status === 'onway' && !o.arrivedAt && !waitingCustomerArrival);
   const succeeded = (res) => res !== undefined && res !== false && !(res && typeof res === 'object' && res.ok === false);
 
   const addOnsitePhoto = async (source = 'camera') => {
@@ -1889,21 +1889,26 @@ export function TechJobScreen({ params }) {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <AppIcon name="map-pin" size={16} color={C.primary} strokeWidth={2.2} />
               <Text style={{ fontWeight: '800', color: C.ink, fontSize: 13.5, flex: 1 }}>
-                Thiết bị không lấy được vị trí GPS
+                {gpsFailure ? 'Thiết bị không lấy được vị trí GPS' : 'Không xác nhận được vị trí?'}
               </Text>
             </View>
             <Text style={{ color: C.ink2, fontSize: 12.5, marginTop: 6, lineHeight: 18 }}>
-              {(typeof gpsFailure?.message === 'string' && gpsFailure.message)
-                || 'GPS đang tắt, mất quyền vị trí hoặc hết thời gian chờ.'}{' '}Nếu bạn đã có mặt tại nhà khách, bấm nút bên dưới để nhờ khách xác nhận trực tiếp trên ứng dụng.
+              {gpsFailure
+                ? `${(typeof gpsFailure.message === 'string' && gpsFailure.message) || 'GPS đang tắt, mất quyền vị trí hoặc hết thời gian chờ.'} Nếu bạn đã có mặt tại nhà khách, bấm nút bên dưới để nhờ khách xác nhận trực tiếp trên ứng dụng.`
+                : 'Nếu đã có mặt tại nhà khách mà không xác nhận được vị trí, bấm để khách xác nhận trên ứng dụng.'}
             </Text>
             <Btn
               title={busyArrivalConfirm ? 'Đang gửi…' : 'Báo khách đã đến nơi'}
               icon="map-pin"
+              variant="soft"
               small
               disabled={busyArrivalConfirm}
               style={{ marginTop: 10 }}
               onPress={() => run(K.arrivalConfirm, () => a.requestArrivalConfirmation(o.code))}
             />
+            <Text style={{ color: C.muted, fontSize: 11.5, marginTop: 6 }}>
+              Chỉ bấm khi đã có mặt tại nhà khách
+            </Text>
           </Card>
         ) : null}
 
