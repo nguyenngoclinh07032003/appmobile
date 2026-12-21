@@ -649,7 +649,7 @@ describe('parityRoleplayFixes: Customer <-> Tech Lead/Support parity', () => {
     const techSrc = fs.readFileSync(path.join(__dirname, '..', 'src/screens/tech/TechScreens.js'), 'utf8');
     assert.match(techSrc, /checkedList/);
     assert.doesNotMatch(techSrc, /st\.measures|st\.measurements|có chỉ số đo/);
-    assert.match(techSrc, /!o\.quote && !isQuoteEditorOpen/);
+    assert.match(techSrc, /!o\.quote\s*&&\s*!isQuoteEditorOpen/);
     assert.match(techSrc, /Khách đã thanh toán trước/);
 
     const certSrc = fs.readFileSync(path.join(__dirname, '..', 'src/screens/misc/WarrantyCertificate.js'), 'utf8');
@@ -708,7 +708,7 @@ describe('parityRoleplayFixes: Customer <-> Tech Lead/Support parity', () => {
     const techSrc = fs.readFileSync(path.join(__dirname, '..', 'src/screens/tech/TechScreens.js'), 'utf8');
     assert.match(techSrc, /grossDraftMax/);
     assert.match(techSrc, /Còn lại cần thanh toán/);
-    assert.match(techSrc, /o\.kind !== 'followup'/);
+    assert.match(techSrc, /o\.kind\s*!==\s*['"]followup['"]/);
 
     const ctxSrc = fs.readFileSync(path.join(__dirname, '..', 'src/context/AppContext.js'), 'utf8');
     assert.match(ctxSrc, /remapped\?\.cancelReason/);
